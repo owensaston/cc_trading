@@ -4,6 +4,12 @@
 
 当前状态：**里程碑 1——开发环境和项目骨架已建立**。仓库包含可构建、可测试的 C++/Python/Web 空骨架与本地基础服务配置，尚未包含量化业务实现。
 
+## 系统架构与建设进度
+
+![A股日频量化系统架构与模块建设状态](docs/architecture/assets/system-architecture-status.svg)
+
+图中绿色实线模块表示已经交付的工程或服务骨架，蓝色虚线模块表示后续里程碑中的业务能力；“骨架已实现”不代表对应量化业务已经完成。详细设计、数据边界与事件时序见[总体架构与事件流](docs/architecture/02-system-architecture.md)，交付状态以[路线图与验收矩阵](docs/architecture/05-roadmap-and-acceptance.md)为准。
+
 ## 架构文档
 
 - [架构文档索引](docs/architecture/README.md)

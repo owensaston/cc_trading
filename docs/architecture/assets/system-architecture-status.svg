@@ -1,0 +1,210 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1120" viewBox="0 0 1440 1120" role="img" aria-labelledby="title desc">
+  <title id="title">A股日频量化研究与模拟交易系统架构与建设状态</title>
+  <desc id="desc">展示浏览器、Web、Python、C++核心、基础设施与数据存储之间的关系，并区分里程碑一已经实现的工程骨架和里程碑二以后待实现的业务模块。</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#07111f"/>
+      <stop offset="1" stop-color="#101827"/>
+    </linearGradient>
+    <linearGradient id="implemented" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#123c33"/>
+      <stop offset="1" stop-color="#102d2a"/>
+    </linearGradient>
+    <linearGradient id="planned" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#152a46"/>
+      <stop offset="1" stop-color="#111f34"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#9fb4cd" stroke-opacity="0.045" stroke-width="1"/>
+    </pattern>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#000814" flood-opacity="0.35"/>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#76a9e8"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#52d5a5"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+      .title { fill: #f4f8ff; font-size: 31px; font-weight: 700; letter-spacing: .4px; }
+      .subtitle { fill: #a9bad0; font-size: 15px; }
+      .band-label { fill: #7f94ae; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; }
+      .card-title { fill: #f3f7fc; font-size: 18px; font-weight: 700; }
+      .card-copy { fill: #b9c8d9; font-size: 13px; }
+      .module-title { fill: #edf5ff; font-size: 15px; font-weight: 700; }
+      .module-copy { fill: #adbed2; font-size: 12.5px; }
+      .status { font-size: 11px; font-weight: 700; letter-spacing: .3px; }
+      .roadmap { fill: #d9e5f4; font-size: 12px; font-weight: 700; }
+      .flow { fill: none; stroke: #76a9e8; stroke-width: 2; marker-end: url(#arrow); }
+      .flow-green { fill: none; stroke: #52d5a5; stroke-width: 2; marker-end: url(#arrow-green); }
+      .planned-box { fill: url(#planned); stroke: #4f83c5; stroke-width: 1.5; stroke-dasharray: 7 5; }
+      .done-box { fill: url(#implemented); stroke: #3dc792; stroke-width: 1.5; }
+    </style>
+  </defs>
+
+  <rect width="1440" height="1120" rx="24" fill="url(#bg)"/>
+  <rect width="1440" height="1120" rx="24" fill="url(#grid)"/>
+
+  <g transform="translate(54 46)">
+    <text class="title" x="0" y="0" dominant-baseline="hanging">A股日频量化系统 · 架构与建设状态</text>
+    <text class="subtitle" x="0" y="48">模块化单体 + 独立任务进程 ｜ Windows 研究与计算 ｜ Docker 基础服务 ｜ NAS 数据湖与归档</text>
+    <g transform="translate(946 -3)">
+      <rect x="0" y="0" width="150" height="34" rx="17" fill="#123c33" stroke="#3dc792"/>
+      <circle cx="18" cy="17" r="7" fill="#52d5a5"/>
+      <path d="M14.5 17l2.2 2.2 4.6-5" fill="none" stroke="#071a15" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <text class="status" x="32" y="21" fill="#8ff0cb">已实现 · M0/M1</text>
+      <rect x="164" y="0" width="178" height="34" rx="17" fill="#152a46" stroke="#4f83c5" stroke-dasharray="6 4"/>
+      <circle cx="182" cy="17" r="7" fill="#76a9e8"/>
+      <text class="status" x="196" y="21" fill="#a9cdf6">待实现 · M2 以后</text>
+    </g>
+  </g>
+
+  <!-- Entry and external systems -->
+  <g filter="url(#shadow)">
+    <rect x="54" y="132" width="190" height="118" rx="16" fill="#111d2c" stroke="#32465f"/>
+    <text class="band-label" x="76" y="158">访问入口</text>
+    <text class="card-title" x="76" y="192">家庭局域网用户</text>
+    <text class="card-copy" x="76" y="219">浏览器 · 研究工作台</text>
+
+    <rect x="54" y="286" width="190" height="148" rx="16" fill="#111d2c" stroke="#32465f"/>
+    <text class="band-label" x="76" y="312">外部数据</text>
+    <text class="card-title" x="76" y="346">市场数据源</text>
+    <text class="card-copy" x="76" y="375">AKShare · M2</text>
+    <text class="card-copy" x="76" y="400">Tushare 适配器 · M2</text>
+    <path d="M76 416h146" stroke="#263a51"/>
+    <text x="76" y="428" fill="#f1b75b" font-size="11">策略禁止直连数据源</text>
+  </g>
+
+  <!-- Web/API band -->
+  <g filter="url(#shadow)">
+    <rect x="284" y="120" width="1102" height="160" rx="18" fill="#0d1826" stroke="#293b52"/>
+    <text class="band-label" x="308" y="146">交互与控制层</text>
+
+    <rect class="done-box" x="308" y="164" width="314" height="90" rx="13"/>
+    <text class="module-title" x="330" y="192">Vue 3 + TypeScript + Vite</text>
+    <text class="module-copy" x="330" y="216">✓ 深色工作台骨架 · 构建与测试</text>
+    <text class="status" x="330" y="239" fill="#75e3ba">工程骨架已实现 · M1</text>
+
+    <rect class="done-box" x="646" y="164" width="334" height="90" rx="13"/>
+    <text class="module-title" x="668" y="192">FastAPI + 独立 Worker</text>
+    <text class="module-copy" x="668" y="216">✓ 健康检查 · 配置 · 结构化日志</text>
+    <text class="status" x="668" y="239" fill="#75e3ba">工程骨架已实现 · M1</text>
+
+    <rect class="planned-box" x="1004" y="164" width="358" height="90" rx="13"/>
+    <text class="module-title" x="1026" y="192">研究工作台业务闭环</text>
+    <text class="module-copy" x="1026" y="216">REST /api/v1 · SSE · 实验与任务页面</text>
+    <text class="status" x="1026" y="239" fill="#9cc7f7">待实现 · M4</text>
+  </g>
+
+  <!-- Python band -->
+  <g filter="url(#shadow)">
+    <rect x="284" y="310" width="1102" height="190" rx="18" fill="#0d1826" stroke="#293b52"/>
+    <text class="band-label" x="308" y="336">PYTHON 3.12 · 数据、研究与编排</text>
+
+    <rect class="planned-box" x="308" y="354" width="330" height="120" rx="13"/>
+    <text class="module-title" x="330" y="382">统一 MarketDataProvider</text>
+    <text class="module-copy" x="330" y="407">证券主数据 · 日历 · 日K · 复权</text>
+    <text class="module-copy" x="330" y="429">采集 → 校验 → 原子发布 → 版本登记</text>
+    <text class="status" x="330" y="455" fill="#9cc7f7">待实现 · M2</text>
+
+    <rect class="planned-box" x="662" y="354" width="330" height="120" rx="13"/>
+    <text class="module-title" x="684" y="382">因子与策略运行时</text>
+    <text class="module-copy" x="684" y="407">时间点可见数据 · TargetPortfolio</text>
+    <text class="module-copy" x="684" y="429">20/60 日均线 → 多因子 → 机器学习</text>
+    <text class="status" x="684" y="455" fill="#9cc7f7">待实现 · M3 / M7+</text>
+
+    <rect class="planned-box" x="1016" y="354" width="346" height="120" rx="13"/>
+    <text class="module-title" x="1038" y="382">任务与实验编排</text>
+    <text class="module-copy" x="1038" y="407">数据任务 · 回测任务 · 每日模拟流程</text>
+    <text class="module-copy" x="1038" y="429">幂等、重试、审计与进度事件</text>
+    <text class="status" x="1038" y="455" fill="#9cc7f7">待实现 · M2 / M4 / M6</text>
+  </g>
+
+  <!-- C++ band -->
+  <g filter="url(#shadow)">
+    <rect x="284" y="530" width="1102" height="186" rx="18" fill="#0d1826" stroke="#293b52"/>
+    <text class="band-label" x="308" y="556">C++20 · 确定性交易核心</text>
+
+    <rect class="done-box" x="308" y="574" width="264" height="116" rx="13"/>
+    <text class="module-title" x="330" y="602">quant_core 基线</text>
+    <text class="module-copy" x="330" y="627">✓ 静态库 · CLI · CTest</text>
+    <text class="module-copy" x="330" y="649">CMake · Ninja · vcpkg</text>
+    <text class="status" x="330" y="675" fill="#75e3ba">工程骨架已实现 · M1</text>
+
+    <rect class="planned-box" x="596" y="574" width="500" height="116" rx="13"/>
+    <text class="module-title" x="618" y="602">回测、撮合与账户领域模型</text>
+    <text class="module-copy" x="618" y="627">IDataPortal · IMatcher · IAccountLedger</text>
+    <text class="module-copy" x="618" y="649">订单 · 持仓 · T+1 · 涨跌停 · 停牌 · 费用</text>
+    <text class="status" x="618" y="675" fill="#9cc7f7">待实现 · M3</text>
+
+    <rect class="planned-box" x="1120" y="574" width="242" height="116" rx="13"/>
+    <text class="module-title" x="1142" y="602">风控与绩效</text>
+    <text class="module-copy" x="1142" y="627">IRiskManager</text>
+    <text class="module-copy" x="1142" y="649">IPerformanceAnalyzer</text>
+    <text class="status" x="1142" y="675" fill="#9cc7f7">待实现 · M3 / M6</text>
+  </g>
+
+  <!-- Storage band -->
+  <g filter="url(#shadow)">
+    <rect x="284" y="746" width="1102" height="176" rx="18" fill="#0d1826" stroke="#293b52"/>
+    <text class="band-label" x="308" y="772">基础设施与数据边界</text>
+
+    <rect class="done-box" x="308" y="790" width="302" height="106" rx="13"/>
+    <text class="module-title" x="330" y="818">PostgreSQL 17 + Redis 7</text>
+    <text class="module-copy" x="330" y="843">✓ Docker Compose · 本机 SSD</text>
+    <text class="module-copy" x="330" y="864">元数据 / 任务 / 索引 ｜ 队列 / 缓存</text>
+    <text class="status" x="330" y="884" fill="#75e3ba">服务配置已实现 · M1</text>
+
+    <rect class="planned-box" x="634" y="790" width="354" height="106" rx="13"/>
+    <text class="module-title" x="656" y="818">Bronze / Silver / Gold 数据湖</text>
+    <text class="module-copy" x="656" y="843">Parquet + 不可变版本 + 校验清单</text>
+    <text class="module-copy" x="656" y="864">热数据：本机 SSD ｜ 归档：NAS</text>
+    <text class="status" x="656" y="884" fill="#9cc7f7">待实现 · M2</text>
+
+    <rect class="planned-box" x="1012" y="790" width="350" height="106" rx="13"/>
+    <text class="module-title" x="1034" y="818">可复现实验事实源</text>
+    <text class="module-copy" x="1034" y="843">代码 / 参数 / 数据版本 / 随机种子</text>
+    <text class="module-copy" x="1034" y="864">净值 / 持仓 / 订单 / 成交 / 日志</text>
+    <text class="status" x="1034" y="884" fill="#9cc7f7">待实现 · M5</text>
+  </g>
+
+  <!-- Flow arrows -->
+  <path class="flow-green" d="M244 191 H298"/>
+  <path class="flow" d="M622 209 H636"/>
+  <path class="flow" d="M813 254 V302"/>
+  <text x="824" y="290" fill="#8ca6c5" font-size="11">仅由 API 调用</text>
+  <path class="flow" d="M244 359 H300"/>
+  <path class="flow" d="M638 414 H652"/>
+  <path class="flow" d="M827 474 V522"/>
+  <text x="838" y="512" fill="#8ca6c5" font-size="11">pybind11 / CLI</text>
+  <path class="flow" d="M473 474 V738"/>
+  <path class="flow" d="M846 690 V738"/>
+  <path class="flow" d="M1189 690 V738"/>
+
+  <!-- Roadmap -->
+  <g transform="translate(54 962)">
+    <text class="band-label" x="0" y="0">交付路线</text>
+    <g transform="translate(0 24)">
+      <rect x="0" y="0" width="144" height="58" rx="10" fill="#173f35" stroke="#3dc792"/>
+      <text class="roadmap" x="16" y="23">✓ M0</text><text class="module-copy" x="16" y="43">架构基线</text>
+      <rect x="156" y="0" width="164" height="58" rx="10" fill="#173f35" stroke="#3dc792"/>
+      <text class="roadmap" x="172" y="23">✓ M1</text><text class="module-copy" x="172" y="43">工程与环境骨架</text>
+      <rect x="332" y="0" width="144" height="58" rx="10" fill="#172d49" stroke="#6ca6ec" stroke-width="2"/>
+      <text class="roadmap" x="348" y="23">M2 · 下一步</text><text class="module-copy" x="348" y="43">数据基础设施</text>
+      <rect x="488" y="0" width="144" height="58" rx="10" fill="#13243a" stroke="#4f83c5" stroke-dasharray="6 4"/>
+      <text class="roadmap" x="504" y="23">M3</text><text class="module-copy" x="504" y="43">最小回测引擎</text>
+      <rect x="644" y="0" width="144" height="58" rx="10" fill="#13243a" stroke="#4f83c5" stroke-dasharray="6 4"/>
+      <text class="roadmap" x="660" y="23">M4</text><text class="module-copy" x="660" y="43">Web 闭环</text>
+      <rect x="800" y="0" width="144" height="58" rx="10" fill="#13243a" stroke="#4f83c5" stroke-dasharray="6 4"/>
+      <text class="roadmap" x="816" y="23">M5</text><text class="module-copy" x="816" y="43">实验复现</text>
+      <rect x="956" y="0" width="144" height="58" rx="10" fill="#13243a" stroke="#4f83c5" stroke-dasharray="6 4"/>
+      <text class="roadmap" x="972" y="23">M6</text><text class="module-copy" x="972" y="43">模拟交易</text>
+      <rect x="1112" y="0" width="220" height="58" rx="10" fill="#13243a" stroke="#4f83c5" stroke-dasharray="6 4"/>
+      <text class="roadmap" x="1128" y="23">M7+</text><text class="module-copy" x="1128" y="43">多因子 · 组合 · ML</text>
+    </g>
+  </g>
+
+  <text x="1386" y="1100" text-anchor="end" fill="#60758f" font-size="11">状态基线：里程碑 1 完成</text>
+</svg>
