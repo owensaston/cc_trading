@@ -1,0 +1,12 @@
+# Configuration
+
+Runtime configuration is environment-driven and validated by `quant.config.Settings`.
+
+1. Copy `.env.example` to `.env`.
+2. Replace all local passwords before starting services.
+3. Keep `.env`, tokens, NAS credentials and machine-specific paths out of Git.
+4. Use `QUANT_`-prefixed variables for application settings; Compose bootstrap variables are documented in `.env.example`.
+
+PostgreSQL defaults to host port `15432` because Windows/Hyper-V may reserve the standard `5432` range. Containers still listen on PostgreSQL's standard internal port. Both host ports remain configurable.
+
+C++ domain code does not read environment variables directly. The Python application layer validates configuration and later passes a versioned request to C++.

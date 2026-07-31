@@ -1,0 +1,30 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "quant: full check",
+      "type": "shell",
+      "command": "& '${workspaceFolder}/tools/check.ps1'",
+      "problemMatcher": [],
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "quant: run API",
+      "type": "shell",
+      "command": "& '${workspaceFolder}/.venv/Scripts/quant-api.exe'",
+      "problemMatcher": [],
+      "isBackground": true
+    },
+    {
+      "label": "quant: run web",
+      "type": "npm",
+      "script": "dev",
+      "path": "web",
+      "problemMatcher": [],
+      "isBackground": true
+    }
+  ]
+}

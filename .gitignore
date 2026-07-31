@@ -1,0 +1,62 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Generated data and experiment artifacts
+data/
+data-lake/
+artifacts/
+experiments/
+mlruns/
+staging/
+quarantine/
+*.parquet
+*.duckdb
+*.duckdb.wal
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# C++ / CMake
+build/
+out/
+CMakeUserPresets.json
+vcpkg_installed/
+*.obj
+*.pdb
+*.dll
+*.lib
+*.exe
+
+# Node / Web
+node_modules/
+web/dist/
+*.tsbuildinfo
+
+# IDE and operating system
+.vs/
+.vscode/*.local.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+logs/
+*.log
+tmp/
+temp/
+
+# Repository-local managed tools and runtime state
+.tools/
+.local/

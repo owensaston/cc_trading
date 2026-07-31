@@ -1,0 +1,140 @@
+:root {
+  color: #dbe5ef;
+  background: #090d12;
+  font-family:
+    Inter, "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  background:
+    radial-gradient(circle at 75% 10%, rgb(42 85 115 / 18%), transparent 30rem),
+    #090d12;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+.shell {
+  width: min(1120px, calc(100% - 40px));
+  margin: 0 auto;
+  padding: 56px 0;
+}
+
+.topbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  border-bottom: 1px solid #202a35;
+  padding-bottom: 22px;
+}
+
+h1,
+h2,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  margin-bottom: 0;
+  color: #f5f8fb;
+  font-size: clamp(28px, 4vw, 46px);
+  letter-spacing: -0.04em;
+}
+
+h2 {
+  margin-bottom: 12px;
+  color: #f5f8fb;
+  font-size: 24px;
+}
+
+.eyebrow {
+  margin-bottom: 8px;
+  color: #6f8498;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #9fb1c3;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.status i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2fc786;
+  box-shadow: 0 0 0 4px rgb(47 199 134 / 10%);
+}
+
+.panel {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 48px;
+  margin-top: 40px;
+  border: 1px solid #202a35;
+  border-radius: 6px;
+  background: rgb(16 22 29 / 88%);
+  padding: 32px;
+  box-shadow: 0 20px 80px rgb(0 0 0 / 28%);
+}
+
+.description {
+  max-width: 650px;
+  margin-bottom: 0;
+  color: #8fa1b3;
+  line-height: 1.8;
+}
+
+ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  border-left: 2px solid #2d6f92;
+  background: #111922;
+  padding: 10px 14px;
+  color: #b9c6d3;
+  font-size: 14px;
+}
+
+@media (max-width: 720px) {
+  .shell {
+    width: min(100% - 24px, 1120px);
+    padding: 32px 0;
+  }
+
+  .topbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .panel {
+    grid-template-columns: 1fr;
+    gap: 28px;
+    padding: 24px;
+  }
+}
