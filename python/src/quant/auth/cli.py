@@ -13,6 +13,11 @@ from quant.control.security import hash_password
 app = typer.Typer(no_args_is_help=True)
 
 
+@app.callback()
+def auth_commands() -> None:
+    """Manage local authentication state."""
+
+
 @app.command("bootstrap-admin")
 def bootstrap_admin(
     username: str = typer.Option("admin", help="Local administrator name."),

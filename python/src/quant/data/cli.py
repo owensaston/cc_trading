@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
 import pyarrow as pa
@@ -13,6 +14,7 @@ from sqlalchemy import text
 
 from quant.config import Settings, get_settings
 from quant.data.derivation import derive_adjusted_daily_bars
+from quant.data.fixture_registry import register_m3_fixture
 from quant.data.metadata import SqlAlchemyMetadataRepository
 from quant.data.models import (
     AssetType,
@@ -35,6 +37,22 @@ from quant.data.storage import DataLakePublisher
 app = typer.Typer(help="Collect, validate, publish and verify market-data versions.")
 snapshot_app = typer.Typer(help="Create and inspect immutable backtest data snapshots.")
 app.add_typer(snapshot_app, name="snapshot")
+
+
+@app.command("register-m3-fixture")
+def register_m3_fixture_command(
+    data_root: Annotated[Path, typer.Option("--data-root")],
+    confirm: Annotated[bool, typer.Option("--confirm-engineering-fixture")] = False,
+) -> None:
+    """Register the fixed offline engineering snapshot for M4 research-loop testing."""
+
+    if not confirm:
+        raise typer.BadParameter(
+            "Pass --confirm-engineering-fixture to acknowledge this is test data, "
+            "not research evidence."
+        )
+    payload = register_m3_fixture(get_settings().database_url, data_root)
+    typer.echo(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
 def _runtime() -> tuple[Settings, SqlAlchemyMetadataRepository, DataLakePublisher]:
@@ -184,14 +202,11 @@ def ingest(
         exchange=exchange,
         instruments=tuple(
             sorted(
-                f"{item.local_code}.{item.exchange.value}:{item.asset_type.value}"
-                for item in refs
+                f"{item.local_code}.{item.exchange.value}:{item.asset_type.value}" for item in refs
             )
         ),
         parameters=(
-            {"factor_type": factor_type}
-            if dataset == DatasetName.ADJUSTMENT_FACTORS
-            else {}
+            {"factor_type": factor_type} if dataset == DatasetName.ADJUSTMENT_FACTORS else {}
         ),
     )
     completed = repository.completed_version(task_request.request_key)
@@ -200,9 +215,7 @@ def ingest(
         return
     task_id = repository.begin_task(task_request)
     repository.update_task_status(task_id, "collecting")
-    segmented = SegmentedCollector(
-        repository, publisher, settings.provider_timeout_seconds
-    )
+    segmented = SegmentedCollector(repository, publisher, settings.provider_timeout_seconds)
     try:
         if dataset == DatasetName.INSTRUMENTS:
             batch: DataBatch[Any] = run_with_hard_timeout(

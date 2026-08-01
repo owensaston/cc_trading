@@ -93,6 +93,7 @@ omit = [
   "*/quant/auth/cli.py",
   "*/quant/data/cli.py",
   "*/quant/data/db_cli.py",
+  "*/quant/data/fixture_registry.py",
   "*/quant/data/provider.py",
   "*/quant/worker/main.py",
   "*/quant/worker/runner.py",

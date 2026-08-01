@@ -84,7 +84,7 @@
 
     <rect class="done-box" x="308" y="164" width="314" height="90" rx="13"/>
     <text class="module-title" x="330" y="192">Vue 3 + TypeScript + Vite</text>
-    <text class="module-copy" x="330" y="216">✓ 深色工作台 · 路由 · 图表 · 编辑器</text>
+    <text class="module-copy" x="330" y="216">✓ 工作台 · 路由 · 图表 ｜ K线 M5</text>
     <text class="status" x="330" y="239" fill="#75e3ba">研究工作台已实现 · M4</text>
 
     <rect class="done-box" x="646" y="164" width="334" height="90" rx="13"/>
@@ -198,7 +198,7 @@
       <rect x="644" y="0" width="144" height="58" rx="10" fill="#173f35" stroke="#3dc792"/>
       <text class="roadmap" x="660" y="23">✓ M4</text><text class="module-copy" x="660" y="43">Web 闭环</text>
       <rect x="800" y="0" width="144" height="58" rx="10" fill="#172d49" stroke="#6ca6ec" stroke-width="2"/>
-      <text class="roadmap" x="816" y="23">M5 · 下一步</text><text class="module-copy" x="816" y="43">实验复现</text>
+      <text class="roadmap" x="816" y="23">M5 · 下一步</text><text class="module-copy" x="816" y="43">复现 · K线</text>
       <rect x="956" y="0" width="144" height="58" rx="10" fill="#13243a" stroke="#4f83c5" stroke-dasharray="6 4"/>
       <text class="roadmap" x="972" y="23">M6</text><text class="module-copy" x="972" y="43">模拟交易</text>
       <rect x="1112" y="0" width="220" height="58" rx="10" fill="#13243a" stroke="#4f83c5" stroke-dasharray="6 4"/>
@@ -206,5 +206,5 @@
     </g>
   </g>
 
-  <text x="1386" y="1100" text-anchor="end" fill="#60758f" font-size="11">状态基线：M2 严格收口；M3/M4 已实现；M5 完整实验复现为下一步</text>
+  <text x="1386" y="1100" text-anchor="end" fill="#60758f" font-size="11">状态基线：M2 严格收口；M3/M4 已实现；M5 实验复现与 K 线研究视图为下一步</text>
 </svg>

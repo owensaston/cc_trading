@@ -2,7 +2,7 @@
 
 本仓库用于建设一套个人使用、可长期维护、结果可追溯，并为未来实盘接入预留边界的 A 股日频量化研究与模拟交易系统。
 
-当前状态：**M2 已严格收口，M3/M4 已实现，M5 为下一步**。系统现已具备不可变数据快照、C++20 确定性回测核心，以及单用户登录、受控 Python 策略版本、PostgreSQL 持久任务、独立 Worker、SSE 进度、实验索引和 Vue 深色研究工作台。510300 仅作为“沪深300 ETF代理”基准，固定离线快照、Windows MSVC 原生构建和 Web/API 自动化门禁均不依赖在线数据源。
+当前状态：**M2 已严格收口，M3/M4 已实现，M5 为下一步**。系统现已具备不可变数据快照、C++20 确定性回测核心，以及单用户登录、受控 Python 策略版本、PostgreSQL 持久任务、独立 Worker、SSE 进度、实验索引和 Vue 深色研究工作台。510300 仅作为“沪深300 ETF代理”基准，固定离线快照、Windows MSVC 原生构建和 Web/API 自动化门禁均不依赖在线数据源。M5 将补齐完整实验复现、对比归档，以及日 K、成交量、复权切换和回测买卖点叠加的行情研究视图。
 
 ## 系统架构与建设进度
 
@@ -27,6 +27,7 @@
 - [里程碑 2 数据基础设施与严格收口](docs/development/milestone-2.md)
 - [里程碑 3 C++ 最小回测引擎](docs/development/milestone-3.md)
 - [里程碑 4 API、Worker 与 Web 工作台](docs/development/milestone-4.md)
+- [里程碑 5 实验复现与 K 线研究视图（规划）](docs/development/milestone-5.md)
 - [常见问题排查](docs/development/troubleshooting.md)
 
 首次安装项目依赖并执行完整检查：

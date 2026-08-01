@@ -34,6 +34,17 @@ npm run dev
 The browser entry is `http://127.0.0.1:5173`. Vite proxies `/api` to the loopback-only FastAPI
 process, so the browser never receives database, Redis, native-core or data-lake access.
 
+For a first local walkthrough, register the generated M3 engineering fixture after the database
+migration. The explicit acknowledgement prevents the fixed test data from being mistaken for
+research evidence:
+
+```powershell
+uv run python tools/generate_m3_fixture.py --output .tools/fixtures/m3/generated
+uv run quant-data register-m3-fixture `
+  --data-root .tools/fixtures/m3/generated `
+  --confirm-engineering-fixture
+```
+
 ## Verification
 
 ```powershell
