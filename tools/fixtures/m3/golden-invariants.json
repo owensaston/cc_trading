@@ -1,0 +1,41 @@
+{
+  "fixture_version": "1.0",
+  "minimum_trading_days": 80,
+  "required_instruments": ["600000.SSE", "000001.SZSE", "510300.SSE"],
+  "required_rejection_codes": [
+    "LIMIT_UP_BUY_REJECTED",
+    "LIMIT_DOWN_SELL_REJECTED",
+    "LIQUIDITY_LIMIT"
+  ],
+  "rules": {
+    "signal_execution_lag_days": 1,
+    "buy_lot_size": 100,
+    "buy_t_plus_one": true,
+    "minimum_commission": "5.0000",
+    "equity_sell_stamp_rate": "0.0005000000",
+    "equity_transfer_rate": "0.0000100000"
+  },
+  "sma_20_60_benchmark": {
+    "deterministic_result_hash": "d0fbd5161bcfd459f3c27c02899c90c1f84731ad19abe4ea94b0f0c2b01327de",
+    "metrics": {
+      "annualized_return": "0.9615940592",
+      "annualized_volatility": "0.1833279856",
+      "cumulative_return": "0.2551554800",
+      "maximum_drawdown": "0.0000000000",
+      "rejection_rate": "0.0000000000",
+      "sharpe": "3.8099458491",
+      "total_fees": "64.9040",
+      "turnover": "0.5054400000"
+    },
+    "artifact_rows": {
+      "daily_assets.parquet": 85,
+      "fills.parquet": 2,
+      "journal.parquet": 261,
+      "ledger.parquet": 5,
+      "orders.parquet": 2,
+      "positions.parquet": 25,
+      "rejections.parquet": 0,
+      "target_portfolios.parquet": 26
+    }
+  }
+}

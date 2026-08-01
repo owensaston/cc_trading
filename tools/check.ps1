@@ -24,10 +24,17 @@ try {
         Assert-NativeSuccess "Ruff"
         uv run mypy
         Assert-NativeSuccess "mypy"
-        $pytestTempRoot = Join-Path $repoRoot ".tools\pytest-temp"
-        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $pytestTempRoot) | Out-Null
-        uv run pytest --basetemp $pytestTempRoot --cov=quant --cov-report=term-missing
-        Assert-NativeSuccess "pytest"
+        $pytestRunsRoot = Join-Path $repoRoot ".tools\pytest-runs"
+        $pytestTempRoot = Join-Path $pytestRunsRoot ("run-{0}-{1}" -f $PID, [guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Force -Path $pytestRunsRoot | Out-Null
+        New-Item -ItemType Directory -Force -Path $pytestTempRoot | Out-Null
+        try {
+            uv run pytest --basetemp $pytestTempRoot --cov=quant --cov-report=term-missing
+            Assert-NativeSuccess "pytest"
+        }
+        finally {
+            Remove-Item -LiteralPath $pytestTempRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 
     if (-not $SkipWeb) {
@@ -42,17 +49,19 @@ try {
     }
 
     if (-not $SkipCpp) {
+        uv run python tools/generate_m3_fixture.py --output .tools/fixtures/m3/generated
+        Assert-NativeSuccess "M3 fixture generation"
         . (Join-Path $PSScriptRoot "import-msvc-environment.ps1")
-        $env:VCPKG_DOWNLOADS = Join-Path $repoRoot ".tools\vcpkg-downloads"
-        $env:VCPKG_DEFAULT_BINARY_CACHE = Join-Path $repoRoot ".tools\vcpkg-binary-cache"
-        New-Item -ItemType Directory -Force -Path $env:VCPKG_DOWNLOADS | Out-Null
-        New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
-        uv run cmake --fresh --preset windows-msvc-debug
+        uv run cmake --fresh --preset windows-msvc-wheel-release
         Assert-NativeSuccess "CMake configure"
-        uv run cmake --build --preset windows-msvc-debug
+        uv run cmake --build --preset windows-msvc-wheel-release
         Assert-NativeSuccess "CMake build"
-        uv run ctest --preset windows-msvc-debug
+        uv run ctest --preset windows-msvc-wheel-release
         Assert-NativeSuccess "CTest"
+        uv run cmake --install build/windows-msvc-wheel-release --config Release
+        Assert-NativeSuccess "pybind installation"
+        uv run pytest python/tests/native --no-cov
+        Assert-NativeSuccess "Python native contract tests"
     }
 
     if (-not $SkipCompose) {

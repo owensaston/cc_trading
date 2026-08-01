@@ -14,12 +14,15 @@ import pyarrow as pa
 from quant.data.models import (
     AdjustmentFactorRecord,
     AssetType,
+    CorporateActionRecord,
     DailyBarSourceRecord,
     DataBatch,
     DatasetName,
     InstrumentRecord,
     InstrumentRef,
+    PriceLimitRecord,
     TradeCalendarRecord,
+    TradingStatusRecord,
 )
 from quant.data.schemas import schema_for
 
@@ -80,6 +83,12 @@ def normalize_batch(
         rows = _normalize_daily_bars(batch, resolve_instrument)
     elif batch.dataset == DatasetName.ADJUSTMENT_FACTORS:
         rows = _normalize_factors(batch, resolve_instrument)
+    elif batch.dataset == DatasetName.TRADING_STATUS:
+        rows = _normalize_trading_status(batch, resolve_instrument)
+    elif batch.dataset == DatasetName.PRICE_LIMITS:
+        rows = _normalize_price_limits(batch, resolve_instrument)
+    elif batch.dataset == DatasetName.CORPORATE_ACTIONS:
+        rows = _normalize_corporate_actions(batch, resolve_instrument)
     else:
         raise ValueError(f"Normalization is not implemented for {batch.dataset.value}.")
     rows.sort(key=_sort_key(batch.dataset))
@@ -203,10 +212,119 @@ def _normalize_factors(
     return rows
 
 
+def _normalize_trading_status(
+    batch: DataBatch[Any], resolve_instrument: InstrumentResolver
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for item in batch.records:
+        record = TradingStatusRecord.model_validate(item)
+        instrument_id = resolve_instrument(
+            InstrumentRef(
+                local_code=record.local_code,
+                exchange=record.exchange,
+                asset_type=record.asset_type,
+            ),
+            None,
+            None,
+            None,
+            False,
+        )
+        rows.append(
+            {
+                "instrument_id": instrument_id,
+                "exchange": record.exchange.value,
+                "asset_type": record.asset_type.value,
+                "trade_date": record.trade_date,
+                "status": record.status,
+                "source": batch.provider_id,
+                "ingested_at_utc": batch.received_at_utc,
+            }
+        )
+    return rows
+
+
+def _normalize_price_limits(
+    batch: DataBatch[Any], resolve_instrument: InstrumentResolver
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for item in batch.records:
+        record = PriceLimitRecord.model_validate(item)
+        instrument_id = resolve_instrument(
+            InstrumentRef(
+                local_code=record.local_code,
+                exchange=record.exchange,
+                asset_type=record.asset_type,
+            ),
+            None,
+            None,
+            None,
+            False,
+        )
+        rows.append(
+            {
+                "instrument_id": instrument_id,
+                "exchange": record.exchange.value,
+                "asset_type": record.asset_type.value,
+                "trade_date": record.trade_date,
+                "upper_limit": quantize_price(record.upper_limit),
+                "lower_limit": quantize_price(record.lower_limit),
+                "rule_version": record.rule_version,
+                "source": batch.provider_id,
+                "ingested_at_utc": batch.received_at_utc,
+            }
+        )
+    return rows
+
+
+def _normalize_corporate_actions(
+    batch: DataBatch[Any], resolve_instrument: InstrumentResolver
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for item in batch.records:
+        record = CorporateActionRecord.model_validate(item)
+        instrument_id = resolve_instrument(
+            InstrumentRef(
+                local_code=record.local_code,
+                exchange=record.exchange,
+                asset_type=record.asset_type,
+            ),
+            None,
+            None,
+            None,
+            False,
+        )
+        rows.append(
+            {
+                "instrument_id": instrument_id,
+                "exchange": record.exchange.value,
+                "asset_type": record.asset_type.value,
+                "effective_date": record.effective_date,
+                "action_type": record.action_type,
+                "cash_per_share": (
+                    quantize_price(record.cash_per_share)
+                    if record.cash_per_share is not None
+                    else None
+                ),
+                "share_ratio": (
+                    quantize_factor(record.share_ratio)
+                    if record.share_ratio is not None
+                    else None
+                ),
+                "source": batch.provider_id,
+                "ingested_at_utc": batch.received_at_utc,
+            }
+        )
+    return rows
+
+
 def _sort_key(dataset: DatasetName) -> Callable[[dict[str, Any]], tuple[str, str]]:
     if dataset == DatasetName.INSTRUMENTS:
         return lambda row: (str(row["exchange"]), str(row["local_code"]))
     if dataset == DatasetName.TRADE_CALENDAR:
         return lambda row: (str(row["exchange"]), str(row["trade_date"]))
-    date_field = "effective_date" if dataset == DatasetName.ADJUSTMENT_FACTORS else "trade_date"
+    date_field = (
+        "effective_date"
+        if dataset in {DatasetName.ADJUSTMENT_FACTORS, DatasetName.CORPORATE_ACTIONS}
+        else "trade_date"
+    )
     return lambda row: (str(row["instrument_id"]), str(row[date_field]))

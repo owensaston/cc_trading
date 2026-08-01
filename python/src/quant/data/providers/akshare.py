@@ -23,10 +23,12 @@ from quant.data.models import (
     Exchange,
     InstrumentRecord,
     InstrumentRef,
+    PriceLimitRecord,
     ProviderCapabilities,
     ProviderError,
     ProviderErrorCode,
     TradeCalendarRecord,
+    TradingStatusRecord,
 )
 
 ResultT = TypeVar("ResultT")
@@ -187,23 +189,50 @@ class AkshareProvider:
                 "AKShare instrument columns changed.",
                 details={"required": ",".join(sorted(required))},
             )
-        records = tuple(
-            InstrumentRecord(
-                local_code=str(row["code"]).zfill(6),
+        warnings = ["Historical delisted-security coverage remains unresolved."]
+        delisted_rows: list[dict[str, Any]] = []
+        delisted_endpoint = getattr(self.client, "stock_zh_a_stop_em", None)
+        if callable(delisted_endpoint):
+            try:
+                delisted_rows = self._rows(self._call(delisted_endpoint))
+            except ProviderError:
+                warnings.append("AKShare delisted-security supplement was unavailable.")
+        combined: dict[str, InstrumentRecord] = {}
+        for row in rows:
+            code = str(row["code"]).zfill(6)
+            combined[code] = InstrumentRecord(
+                local_code=code,
                 name=str(row["name"]),
-                exchange=self._exchange_for_code(str(row["code"]).zfill(6)),
+                exchange=self._exchange_for_code(code),
                 asset_type=AssetType.EQUITY,
                 is_st="ST" in str(row["name"]).upper(),
             )
-            for row in rows
-        )
+        for row in delisted_rows:
+            code_value = row.get("代码") or row.get("code")
+            name_value = row.get("名称") or row.get("name")
+            if code_value is None or name_value is None:
+                continue
+            code = str(code_value).zfill(6)
+            combined.setdefault(
+                code,
+                InstrumentRecord(
+                    local_code=code,
+                    name=str(name_value),
+                    exchange=self._exchange_for_code(code),
+                    asset_type=AssetType.EQUITY,
+                    is_st="ST" in str(name_value).upper(),
+                ),
+            )
+        records = tuple(combined[code] for code in sorted(combined))
+        raw_rows = rows + delisted_rows
         return DataBatch(
             provider_id=self.provider_id,
             dataset=DatasetName.INSTRUMENTS,
             endpoint="stock_info_a_code_name",
-            source_schema_fingerprint=self._fingerprint(rows),
+            source_schema_fingerprint=self._fingerprint(raw_rows),
             records=records,
-            warnings=("Historical delisted-security coverage remains unresolved.",),
+            raw_records=tuple(raw_rows),
+            warnings=tuple(warnings),
         )
 
     def get_trade_calendar(
@@ -246,6 +275,7 @@ class AkshareProvider:
             },
             source_schema_fingerprint=self._fingerprint(rows),
             records=records,
+            raw_records=tuple(rows),
         )
 
     def get_daily_bars(
@@ -310,6 +340,7 @@ class AkshareProvider:
             },
             source_schema_fingerprint=self._fingerprint(all_rows),
             records=tuple(records),
+            raw_records=tuple(all_rows),
         )
 
     def get_adjustment_factors(
@@ -368,8 +399,33 @@ class AkshareProvider:
             request_parameters={"factor_type": factor_type},
             source_schema_fingerprint=self._fingerprint(all_rows),
             records=tuple(records),
+            raw_records=tuple(all_rows),
             warnings=(
                 "Full-market adjustment-factor completeness is not claimed.",
                 "Factors are normalized to research_price = real_price * factor.",
             ),
+        )
+
+    def get_trading_status(
+        self,
+        instruments: Sequence[InstrumentRef],
+        start_date: date,
+        end_date: date,
+    ) -> DataBatch[TradingStatusRecord]:
+        del instruments, start_date, end_date
+        raise ProviderError(
+            ProviderErrorCode.UNSUPPORTED_CAPABILITY,
+            "AKShare trading-status publication is not enabled; absence is not suspension.",
+        )
+
+    def get_price_limits(
+        self,
+        instruments: Sequence[InstrumentRef],
+        start_date: date,
+        end_date: date,
+    ) -> DataBatch[PriceLimitRecord]:
+        del instruments, start_date, end_date
+        raise ProviderError(
+            ProviderErrorCode.UNSUPPORTED_CAPABILITY,
+            "AKShare point-in-time price-limit publication is not enabled.",
         )

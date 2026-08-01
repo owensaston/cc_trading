@@ -13,8 +13,10 @@ from quant.data.models import (
     Exchange,
     InstrumentRecord,
     InstrumentRef,
+    PriceLimitRecord,
     ProviderCapabilities,
     TradeCalendarRecord,
+    TradingStatusRecord,
 )
 
 
@@ -45,3 +47,17 @@ class MarketDataProvider(Protocol):
         *,
         factor_type: str = "qfq",
     ) -> DataBatch[AdjustmentFactorRecord]: ...
+
+    def get_trading_status(
+        self,
+        instruments: Sequence[InstrumentRef],
+        start_date: date,
+        end_date: date,
+    ) -> DataBatch[TradingStatusRecord]: ...
+
+    def get_price_limits(
+        self,
+        instruments: Sequence[InstrumentRef],
+        start_date: date,
+        end_date: date,
+    ) -> DataBatch[PriceLimitRecord]: ...

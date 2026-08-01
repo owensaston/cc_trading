@@ -18,17 +18,23 @@ from quant.data.models import (
     AssetType,
     DataBatch,
     DatasetName,
+    DataTaskRequest,
     Exchange,
     InstrumentRef,
     ProviderError,
 )
 from quant.data.normalization import content_fingerprint
 from quant.data.pipeline import DataIngestionService
+from quant.data.provider_timeout import run_with_hard_timeout
 from quant.data.providers import AkshareProvider, TushareProvider
 from quant.data.quality import validate_table
+from quant.data.segmented_collection import SegmentedCollector
+from quant.data.snapshots import DataSnapshotService
 from quant.data.storage import DataLakePublisher
 
 app = typer.Typer(help="Collect, validate, publish and verify market-data versions.")
+snapshot_app = typer.Typer(help="Create and inspect immutable backtest data snapshots.")
+app.add_typer(snapshot_app, name="snapshot")
 
 
 def _runtime() -> tuple[Settings, SqlAlchemyMetadataRepository, DataLakePublisher]:
@@ -38,6 +44,7 @@ def _runtime() -> tuple[Settings, SqlAlchemyMetadataRepository, DataLakePublishe
         settings.local_data_root,
         repository,
         nas_root=settings.nas_archive_root,
+        target_rows=settings.parquet_target_rows,
     )
     return settings, repository, publisher
 
@@ -103,7 +110,13 @@ def smoke_akshare() -> None:
         _parse_instrument("510300.SSE:etf"),
     ]
     try:
-        batch = provider.get_daily_bars(refs, date(2024, 1, 2), date(2024, 1, 31))
+        batch = run_with_hard_timeout(
+            provider.get_daily_bars,
+            settings.provider_timeout_seconds,
+            refs,
+            date(2024, 1, 2),
+            date(2024, 1, 31),
+        )
     except ProviderError as error:
         typer.echo(
             json.dumps(
@@ -161,43 +174,99 @@ def ingest(
         error_drop_ratio=settings.coverage_error_drop_ratio,
     )
     refs = [_parse_instrument(value) for value in instrument or []]
-    if dataset == DatasetName.INSTRUMENTS:
-        batch: DataBatch[Any] = source.get_instruments()
-    elif dataset == DatasetName.TRADE_CALENDAR:
-        start = _parse_date(start_date, "--start-date")
-        end = _parse_date(end_date, "--end-date")
-        batch = source.get_trade_calendar(exchange, start, end)
-    elif dataset == DatasetName.DAILY_BARS:
-        if not refs:
-            raise typer.BadParameter(
-                "Daily-bar ingestion requires dates and at least one --instrument."
+    start = _parse_date(start_date, "--start-date") if start_date is not None else None
+    end = _parse_date(end_date, "--end-date") if end_date is not None else None
+    task_request = DataTaskRequest(
+        provider_id=provider,
+        dataset=dataset,
+        start_date=start,
+        end_date=end,
+        exchange=exchange,
+        instruments=tuple(
+            sorted(
+                f"{item.local_code}.{item.exchange.value}:{item.asset_type.value}"
+                for item in refs
             )
-        start = _parse_date(start_date, "--start-date")
-        end = _parse_date(end_date, "--end-date")
-        batch = source.get_daily_bars(refs, start, end)
-    elif dataset == DatasetName.ADJUSTMENT_FACTORS:
-        if not refs:
-            raise typer.BadParameter(
-                "Factor ingestion requires dates and at least one --instrument."
+        ),
+        parameters=(
+            {"factor_type": factor_type}
+            if dataset == DatasetName.ADJUSTMENT_FACTORS
+            else {}
+        ),
+    )
+    completed = repository.completed_version(task_request.request_key)
+    if completed is not None:
+        typer.echo(completed.model_dump_json(indent=2))
+        return
+    task_id = repository.begin_task(task_request)
+    repository.update_task_status(task_id, "collecting")
+    segmented = SegmentedCollector(
+        repository, publisher, settings.provider_timeout_seconds
+    )
+    try:
+        if dataset == DatasetName.INSTRUMENTS:
+            batch: DataBatch[Any] = run_with_hard_timeout(
+                source.get_instruments, settings.provider_timeout_seconds
             )
-        start = _parse_date(start_date, "--start-date")
-        end = _parse_date(end_date, "--end-date")
-        if factor_type not in {"qfq", "hfq"}:
-            raise typer.BadParameter("--factor-type must be qfq or hfq.")
-        checked_factor_type = cast(Literal["qfq", "hfq"], factor_type)
-        batch = source.get_adjustment_factors(
-            refs, start, end, factor_type=checked_factor_type
-        )
-    else:
-        raise typer.BadParameter(f"Live ingestion is not enabled for {dataset.value}.")
-    manifest = service.ingest(batch)
+        elif dataset == DatasetName.TRADE_CALENDAR:
+            checked_start = _parse_date(start_date, "--start-date")
+            checked_end = _parse_date(end_date, "--end-date")
+            batch = run_with_hard_timeout(
+                source.get_trade_calendar,
+                settings.provider_timeout_seconds,
+                exchange,
+                checked_start,
+                checked_end,
+            )
+        elif dataset == DatasetName.DAILY_BARS:
+            if not refs:
+                raise typer.BadParameter(
+                    "Daily-bar ingestion requires dates and at least one --instrument."
+                )
+            checked_start = _parse_date(start_date, "--start-date")
+            checked_end = _parse_date(end_date, "--end-date")
+            batch = segmented.collect(
+                task_request,
+                task_id,
+                refs,
+                checked_start,
+                checked_end,
+                source.get_daily_bars,
+            )
+        elif dataset == DatasetName.ADJUSTMENT_FACTORS:
+            if not refs:
+                raise typer.BadParameter(
+                    "Factor ingestion requires dates and at least one --instrument."
+                )
+            checked_start = _parse_date(start_date, "--start-date")
+            checked_end = _parse_date(end_date, "--end-date")
+            if factor_type not in {"qfq", "hfq"}:
+                raise typer.BadParameter("--factor-type must be qfq or hfq.")
+            checked_factor_type = cast(Literal["qfq", "hfq"], factor_type)
+            batch = segmented.collect(
+                task_request,
+                task_id,
+                refs,
+                checked_start,
+                checked_end,
+                source.get_adjustment_factors,
+                factor_type=checked_factor_type,
+            )
+        else:
+            raise typer.BadParameter(f"Live ingestion is not enabled for {dataset.value}.")
+    except Exception:
+        repository.finish_task(task_id, "failed", None, None)
+        raise
+    manifest = service.ingest(batch, request=task_request, task_id=task_id)
     typer.echo(manifest.model_dump_json(indent=2))
     if manifest.status != "published":
         raise typer.Exit(code=2)
 
 
 @app.command("versions")
-def versions() -> None:
+def versions(
+    include_quarantined: Annotated[bool, typer.Option("--include-quarantined")] = False,
+) -> None:
     """List registered immutable dataset versions."""
 
     _, repository, _ = _runtime()
@@ -210,7 +279,7 @@ def versions() -> None:
             "archive_status": item.archive_status,
             "created_at_utc": item.created_at_utc.isoformat(),
         }
-        for item in repository.list_versions()
+        for item in repository.list_versions(include_quarantined=include_quarantined)
     ]
     typer.echo(json.dumps(payload, ensure_ascii=False, indent=2))
 
@@ -241,6 +310,59 @@ def archive(version_id: Annotated[str, typer.Option("--version-id")]) -> None:
         typer.echo("Archive is disabled or verification failed.", err=True)
         raise typer.Exit(code=2)
     typer.echo(f"Archived and verified {version_id}.")
+
+
+@snapshot_app.command("create")
+def snapshot_create(
+    member: Annotated[list[str], typer.Option("--member")],
+    start_date: Annotated[str, typer.Option("--start-date")],
+    end_date: Annotated[str, typer.Option("--end-date")],
+) -> None:
+    """Create a snapshot from DATASET=VERSION members."""
+
+    versions: dict[DatasetName, str] = {}
+    for value in member:
+        try:
+            dataset_text, version_id = value.split("=", 1)
+            versions[DatasetName(dataset_text)] = version_id
+        except ValueError as error:
+            raise typer.BadParameter("Use --member DATASET=VERSION.") from error
+    settings, repository, _ = _runtime()
+    snapshot = DataSnapshotService(settings.local_data_root, repository).create(
+        versions,
+        start_date=_parse_date(start_date, "--start-date"),
+        end_date=_parse_date(end_date, "--end-date"),
+    )
+    typer.echo(snapshot.model_dump_json(indent=2))
+
+
+@snapshot_app.command("show")
+def snapshot_show(
+    snapshot_id: Annotated[str, typer.Option("--snapshot-id")],
+) -> None:
+    """Print one registered snapshot."""
+
+    _, repository, _ = _runtime()
+    snapshot = repository.get_snapshot(snapshot_id)
+    if snapshot is None:
+        raise typer.BadParameter("Unknown data snapshot.")
+    typer.echo(snapshot.model_dump_json(indent=2))
+
+
+@snapshot_app.command("verify")
+def snapshot_verify(
+    snapshot_id: Annotated[str, typer.Option("--snapshot-id")],
+) -> None:
+    """Verify snapshot and member manifest hashes."""
+
+    settings, repository, _ = _runtime()
+    snapshot = repository.get_snapshot(snapshot_id)
+    if snapshot is None:
+        raise typer.BadParameter("Unknown data snapshot.")
+    errors = DataSnapshotService(settings.local_data_root, repository).verify(snapshot)
+    typer.echo(json.dumps({"snapshot_id": snapshot_id, "errors": errors}, indent=2))
+    if errors:
+        raise typer.Exit(code=2)
 
 
 @app.command("derive-adjusted")

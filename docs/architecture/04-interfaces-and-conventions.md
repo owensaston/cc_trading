@@ -82,45 +82,24 @@ class Strategy(Protocol):
 
 ```json
 {
-  "request_schema_version": "1.0",
-  "idempotency_key": "caller-generated-stable-key",
-  "strategy": {
-    "strategy_id": "immutable-id",
-    "strategy_version": "immutable-id",
-    "code_snapshot_sha256": "...",
-    "entrypoint": "module:StrategyClass",
-    "parameters": {}
+  "request_schema_version": "1.1",
+  "data_snapshot_id": "immutable-snapshot-id",
+  "strategy_snapshot": {
+    "name": "sma_20_60",
+    "version": "1.0",
+    "code_sha256": "...",
+    "parameters": {"short_window": 20, "long_window": 60}
   },
-  "universe": {
-    "universe_id": "immutable-id",
-    "as_of_policy": "point_in_time",
-    "filters": {}
-  },
-  "period": {
-    "start_date": "YYYY-MM-DD",
-    "end_date": "YYYY-MM-DD"
-  },
-  "data": {
-    "data_version": "immutable-id",
-    "schema_versions": ["daily-bars/1.0"],
-    "adjustment_policy": "research_only"
-  },
-  "execution": {
-    "model": "next_open",
-    "slippage_scenario": "base",
-    "fee_schedule_version": "immutable-id",
-    "max_participation_rate": "0.0500"
-  },
-  "risk": {
-    "risk_config_version": "immutable-id",
-    "overrides": {}
-  },
-  "account": {
-    "initial_cash": "200000.0000",
-    "currency": "CNY"
-  },
-  "random_seed": 0,
-  "requested_at_utc": "RFC-3339 timestamp"
+  "universe": ["510300.SSE"],
+  "start_date": "YYYY-MM-DD",
+  "end_date": "YYYY-MM-DD",
+  "execution_rule_version": "cn-2024-v1",
+  "fee_version": "cn-2024-v1",
+  "slippage": {"buy": "0.0000000000", "sell": "0.0000000000"},
+  "max_participation_rate": "0.0500000000",
+  "risk_config": {},
+  "initial_cash": "200000.0000",
+  "random_seed": 0
 }
 ```
 
@@ -137,7 +116,7 @@ class Strategy(Protocol):
   "reproducibility": {
     "git_sha": "...",
     "code_sha256": "...",
-    "data_version": "immutable-id",
+    "data_snapshot_id": "immutable-id",
     "environment_lock_sha256": "...",
     "random_seed": 0
   },
@@ -159,7 +138,7 @@ class Strategy(Protocol):
 }
 ```
 
-实验目录最低包含：
+实验目录最低包含以下控制文件和 ZSTD Parquet 明细；Manifest 记录每个文件的 SHA-256，Parquet 文件同时记录并校验行数：
 
 ```text
 experiment_id=<id>/
@@ -175,6 +154,8 @@ experiment_id=<id>/
 ├── orders.parquet
 ├── fills.parquet
 ├── rejections.parquet
+├── ledger.parquet
+├── journal.parquet
 ├── logs.jsonl
 └── error.json                 # 仅失败时
 ```

@@ -50,28 +50,48 @@ class DataLakePublisher:
         repository: MetadataRepository,
         *,
         nas_root: Path | None = None,
+        target_rows: int = 250_000,
     ) -> None:
         self.local_root = local_root.resolve()
         self.repository = repository
         self.nas_root = nas_root.resolve() if nas_root is not None else None
+        self.target_rows = target_rows
 
     def write_bronze(self, batch: DataBatch[Any]) -> Path:
         """Write a content-addressed provider batch without exposing it as published data."""
 
-        rows = []
-        for row_number, record in enumerate(batch.records):
-            payload = record.model_dump(mode="python")
-            payload.update(
-                {
-                    "_source": batch.provider_id,
-                    "_source_endpoint": batch.endpoint,
-                    "_requested_at_utc": batch.requested_at_utc,
-                    "_received_at_utc": batch.received_at_utc,
-                    "_raw_row_number": row_number,
-                    "_source_schema_fingerprint": batch.source_schema_fingerprint,
-                }
-            )
-            rows.append(payload)
+        source_rows: tuple[dict[str, Any], ...]
+        if batch.raw_records:
+            source_rows = batch.raw_records
+        else:
+            source_rows = tuple(record.model_dump(mode="json") for record in batch.records)
+        rows = [
+            {
+                "source": batch.provider_id,
+                "source_endpoint": batch.endpoint,
+                "dataset": batch.dataset.value,
+                "task_id": batch.task_id,
+                "segment_id": batch.segment_id,
+                "requested_at_utc": batch.requested_at_utc,
+                "received_at_utc": batch.received_at_utc,
+                "raw_row_number": row_number,
+                "request_parameters_json": json.dumps(
+                    batch.request_parameters,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ),
+                "source_schema_fingerprint": batch.source_schema_fingerprint,
+                "raw_payload_json": json.dumps(
+                    raw,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    default=str,
+                ),
+            }
+            for row_number, raw in enumerate(source_rows)
+        ]
         request_hash = hashlib.sha256(
             canonical_json_bytes(
                 {
@@ -91,7 +111,8 @@ class DataLakePublisher:
         )
         directory.mkdir(parents=True, exist_ok=True)
         target = directory / f"content={request_hash}.parquet"
-        if target.exists():
+        sidecar = target.with_suffix(".batch.json")
+        if target.exists() and sidecar.exists():
             return target
         temporary = target.with_suffix(".parquet.tmp")
         table = (
@@ -99,9 +120,20 @@ class DataLakePublisher:
             if rows
             else pa.table({"_empty": pa.array([], pa.bool_())})
         )
-        pq.write_table(table, temporary, compression="zstd")
-        os.replace(temporary, target)
+        if not target.exists():
+            pq.write_table(table, temporary, compression="zstd")
+            os.replace(temporary, target)
+        temporary_sidecar = sidecar.with_suffix(".json.tmp")
+        temporary_sidecar.write_text(batch.model_dump_json(), encoding="utf-8")
+        os.replace(temporary_sidecar, sidecar)
         return target
+
+    def load_bronze_batch(self, relative_path: str) -> DataBatch[Any]:
+        path = (self.local_root / relative_path).resolve()
+        if not path.is_relative_to(self.local_root) or path.suffix != ".parquet":
+            raise ValueError("Bronze checkpoint path is unsafe.")
+        sidecar = path.with_suffix(".batch.json")
+        return DataBatch[Any].model_validate_json(sidecar.read_text(encoding="utf-8"))
 
     def publish(
         self,
@@ -113,13 +145,29 @@ class DataLakePublisher:
         source_query_window: dict[str, str],
         producer_git_sha: str,
         producer_code_hash: str,
+        request_key: str | None = None,
+        series_key: str | None = None,
     ) -> DatasetManifest:
-        existing = self.repository.find_by_fingerprint(
-            dataset.value, quality_report.content_fingerprint
+        request_key = request_key or hashlib.sha256(
+            canonical_json_bytes(source_query_window)
+        ).hexdigest()
+        series_key = series_key or request_key
+        publication_fingerprint = hashlib.sha256(
+            canonical_json_bytes(
+                {
+                    "dataset": dataset.value,
+                    "schema": SCHEMA_VERSIONS[dataset],
+                    "content": quality_report.content_fingerprint,
+                    "producer_code_hash": producer_code_hash,
+                }
+            )
+        ).hexdigest()
+        existing = self.repository.find_by_publication(
+            dataset.value, publication_fingerprint
         )
         if existing is not None:
             return existing
-        previous = self.repository.latest(dataset.value)
+        previous = self.repository.latest(dataset.value, series_key)
         version_id = str(uuid7())
         now = datetime.now(UTC)
         status: Literal["published", "quarantined"] = (
@@ -153,10 +201,8 @@ class DataLakePublisher:
             for path in sorted(final_root.rglob("*.parquet"))
         )
         archive_status: Literal["not_configured", "pending", "archived", "failed"] = (
-            "not_configured"
+            "pending" if self.nas_root is not None else "not_configured"
         )
-        if self.nas_root is not None:
-            archive_status = "archived" if self._archive_directory(final_root) else "failed"
 
         rows = table.to_pylist()
         date_field = "trade_date" if "trade_date" in table.column_names else "effective_date"
@@ -187,6 +233,9 @@ class DataLakePublisher:
             quality_report=quality_report,
             supersedes_version_id=previous.data_version if previous is not None else None,
             archive_status=archive_status,
+            request_key=request_key,
+            series_key=series_key,
+            publication_fingerprint=publication_fingerprint,
         )
         manifest_directory = (
             self.local_root / "manifests" / f"dataset={dataset.value}" / f"version={version_id}"
@@ -201,11 +250,8 @@ class DataLakePublisher:
             encoding="ascii",
         )
         self.repository.save(manifest)
-        if self.nas_root is not None and archive_status == "archived":
-            manifest_target = self.nas_root / manifest_path.relative_to(self.local_root)
-            self._copy_verified(manifest_path, manifest_target)
-            hash_target = self.nas_root / manifest_hash_path.relative_to(self.local_root)
-            self._copy_verified(manifest_hash_path, hash_target)
+        if self.nas_root is not None:
+            self.archive(manifest)
         return manifest
 
     def verify(self, manifest: DatasetManifest) -> list[str]:
@@ -243,10 +289,17 @@ class DataLakePublisher:
             / f"version={manifest.data_version}"
         )
         paths.extend((manifest_directory / "manifest.json", manifest_directory / "manifest.sha256"))
-        return all(
+        success = all(
             self._copy_verified(path, self.nas_root / path.relative_to(self.local_root))
             for path in paths
         )
+        self.repository.record_archive_attempt(
+            manifest.data_version,
+            str(self.nas_root),
+            "archived" if success else "failed",
+            {"verified_files": len(paths) if success else 0},
+        )
+        return success
 
     def _write_partitioned(self, table: pa.Table, staging: Path) -> list[Path]:
         groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -261,13 +314,17 @@ class DataLakePublisher:
                 parts.extend((f"year={value.year:04d}", f"month={value.month:02d}"))
             groups["/".join(parts)].append(row)
         files: list[Path] = []
-        for index, (partition, rows) in enumerate(sorted(groups.items())):
+        file_index = 0
+        for partition, rows in sorted(groups.items()):
             directory = staging / partition if partition else staging
             directory.mkdir(parents=True, exist_ok=True)
-            path = directory / f"part-{index:05d}.parquet"
-            partition_table = pa.Table.from_pylist(rows, schema=table.schema)
-            pq.write_table(partition_table, path, compression="zstd", version="2.6")
-            files.append(path)
+            for offset in range(0, len(rows), self.target_rows):
+                chunk = rows[offset : offset + self.target_rows]
+                path = directory / f"part-{file_index:05d}.parquet"
+                partition_table = pa.Table.from_pylist(chunk, schema=table.schema)
+                pq.write_table(partition_table, path, compression="zstd", version="2.6")
+                files.append(path)
+                file_index += 1
         return files
 
     def _archive_directory(self, source_root: Path) -> bool:

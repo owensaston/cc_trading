@@ -1,0 +1,10 @@
+{
+  "observed_at": "2026-08-01T18:04:26+08:00",
+  "command": "uv run quant-data smoke-akshare",
+  "status": "unavailable",
+  "code": "DEPENDENCY_UNAVAILABLE",
+  "retryable": true,
+  "message": "AKShare dependency is temporarily unavailable.",
+  "milestone_gate": "non_blocking",
+  "contains_credentials": false
+}

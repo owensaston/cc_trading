@@ -67,6 +67,8 @@ SCHEMAS: dict[DatasetName, pa.Schema] = {
     DatasetName.TRADING_STATUS: pa.schema(
         [
             ("instrument_id", pa.string(), False),
+            ("exchange", pa.string(), False),
+            ("asset_type", pa.string(), False),
             ("trade_date", pa.date32(), False),
             ("status", pa.string(), False),
             ("source", pa.string(), False),
@@ -76,6 +78,8 @@ SCHEMAS: dict[DatasetName, pa.Schema] = {
     DatasetName.PRICE_LIMITS: pa.schema(
         [
             ("instrument_id", pa.string(), False),
+            ("exchange", pa.string(), False),
+            ("asset_type", pa.string(), False),
             ("trade_date", pa.date32(), False),
             ("upper_limit", PRICE, False),
             ("lower_limit", PRICE, False),
@@ -98,6 +102,19 @@ SCHEMAS: dict[DatasetName, pa.Schema] = {
             ("adjustment_policy", pa.string(), False),
             ("source_data_version", pa.string(), False),
             ("factor_data_version", pa.string(), False),
+        ]
+    ),
+    DatasetName.CORPORATE_ACTIONS: pa.schema(
+        [
+            ("instrument_id", pa.string(), False),
+            ("exchange", pa.string(), False),
+            ("asset_type", pa.string(), False),
+            ("effective_date", pa.date32(), False),
+            ("action_type", pa.string(), False),
+            ("cash_per_share", PRICE, True),
+            ("share_ratio", FACTOR, True),
+            ("source", pa.string(), False),
+            ("ingested_at_utc", UTC_TIMESTAMP, False),
         ]
     ),
 }

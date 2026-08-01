@@ -1,0 +1,20 @@
+{
+  "fixture_version": "1.0",
+  "data_snapshot_id": "019fbc98-fe73-7dde-b834-0b483e92aaab",
+  "start_date": "2024-01-02",
+  "trading_days": 85,
+  "instruments": [
+    {"instrument_id": "00000000-0000-7000-8000-000000000001", "symbol": "600000.SSE", "asset_type": "equity"},
+    {"instrument_id": "00000000-0000-7000-8000-000000000002", "symbol": "000001.SZSE", "asset_type": "equity"},
+    {"instrument_id": "00000000-0000-7000-8000-000000000003", "symbol": "510300.SSE", "asset_type": "etf"}
+  ],
+  "scenarios": {
+    "sma_crossover_day": 60,
+    "suspension_day": 64,
+    "limit_up_day": 69,
+    "limit_down_day": 74,
+    "cash_dividend_day": 72,
+    "share_ratio_day": 78,
+    "partial_fill_previous_volume": 1000
+  }
+}

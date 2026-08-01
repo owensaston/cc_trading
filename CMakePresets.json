@@ -9,7 +9,7 @@
     {
       "name": "windows-msvc-debug",
       "displayName": "Windows MSVC Debug",
-      "description": "Run from an MSVC developer shell; VCPKG_ROOT is optional until dependencies are added.",
+      "description": "MSVC/Ninja build using the pinned vcpkg manifest and Python 3.12 environment.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/windows-msvc-debug",
       "cacheVariables": {
@@ -30,22 +30,75 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "windows-msvc-wheel-debug",
+      "displayName": "Windows MSVC Debug (PyArrow wheel)",
+      "description": "Offline-capable MSVC/Ninja build using uv PyArrow and pybind11 packages.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/windows-msvc-wheel-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_MAKE_PROGRAM": "${sourceDir}/.venv/Scripts/ninja.exe",
+        "CMAKE_CXX_STANDARD": "20",
+        "CMAKE_CXX_STANDARD_REQUIRED": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/.tools/native-install",
+        "QUANT_DEPENDENCY_MODE": "pyarrow-wheel",
+        "Python_EXECUTABLE": "${sourceDir}/.venv/Scripts/python.exe"
+      }
+    },
+    {
+      "name": "windows-msvc-wheel-release",
+      "inherits": "windows-msvc-wheel-debug",
+      "displayName": "Windows MSVC Release (PyArrow wheel)",
+      "description": "ABI-compatible Release build using the binary PyArrow wheel.",
+      "binaryDir": "${sourceDir}/build/windows-msvc-wheel-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     }
   ],
   "buildPresets": [
     {
       "name": "windows-msvc-debug",
-      "configurePreset": "windows-msvc-debug"
+      "configurePreset": "windows-msvc-debug",
+      "jobs": 4
     },
     {
       "name": "windows-msvc-release",
-      "configurePreset": "windows-msvc-release"
+      "configurePreset": "windows-msvc-release",
+      "jobs": 4
+    },
+    {
+      "name": "windows-msvc-wheel-debug",
+      "configurePreset": "windows-msvc-wheel-debug",
+      "jobs": 4
+    },
+    {
+      "name": "windows-msvc-wheel-release",
+      "configurePreset": "windows-msvc-wheel-release",
+      "jobs": 4
     }
   ],
   "testPresets": [
     {
       "name": "windows-msvc-debug",
       "configurePreset": "windows-msvc-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-msvc-wheel-debug",
+      "configurePreset": "windows-msvc-wheel-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-msvc-wheel-release",
+      "configurePreset": "windows-msvc-wheel-release",
       "output": {
         "outputOnFailure": true
       }

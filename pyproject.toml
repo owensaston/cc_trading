@@ -29,6 +29,7 @@ dev = [
   "httpx>=0.28,<1",
   "mypy>=1.14,<2",
   "ninja>=1.11,<2",
+  "pybind11>=2.13,<4",
   "pytest>=8.3,<9",
   "pytest-cov>=6,<8",
   "ruff>=0.9,<1",
@@ -63,6 +64,10 @@ packages = ["quant"]
 
 [[tool.mypy.overrides]]
 module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["quant._quant_core"]
 ignore_missing_imports = true
 
 [tool.coverage.run]

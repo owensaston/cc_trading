@@ -131,6 +131,12 @@ stateDiagram-v2
 
 Manifest 使用规范化 JSON 后计算自身哈希。路径均为数据湖根目录下的相对路径，避免实验绑定某台机器的盘符。
 
+### 5.1 不可变数据快照
+
+单个数据版本只描述一个数据集，不能作为回测输入的一致性边界。`DataSnapshotManifest 1.0` 因此锁定一次研究运行所需的 `instruments`、`trade_calendar`、`daily_bars`、`adjusted_daily_bars`、`trading_status` 和 `price_limits` 版本及其 Manifest 哈希；公司行为版本可选。
+
+快照创建前必须确认所有必需成员为 `published`、不存在 fatal 质量项、文件与 Manifest 哈希一致且覆盖请求日期窗口。快照一经创建不可修改，M3 的 `ManifestDataPortal` 只接受 `data_snapshot_id`，不连接 PostgreSQL，也不会动态选择“最新”版本。
+
 ## 6. 标准日 K Schema 基线
 
 | 字段 | 类型/单位 | 约束 |

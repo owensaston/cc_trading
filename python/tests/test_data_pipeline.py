@@ -85,7 +85,8 @@ def test_configured_nas_receives_hash_verified_copy(tmp_path) -> None:
     )
     manifest = DataIngestionService(repository, publisher).ingest(daily_batch())
 
-    assert manifest.archive_status == "archived"
+    # Archive state is recorded independently so the immutable manifest is unchanged.
+    assert manifest.archive_status == "pending"
     for item in manifest.files:
         assert (tmp_path / "nas" / item.relative_path).is_file()
 

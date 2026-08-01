@@ -2,13 +2,13 @@
 
 本仓库用于建设一套个人使用、可长期维护、结果可追溯，并为未来实盘接入预留边界的 A 股日频量化研究与模拟交易系统。
 
-当前状态：**里程碑 2——数据基础设施已建立**。仓库已具备 Provider 契约、AKShare 接入、版本化 Arrow/Parquet Schema、质量门禁、不可变 Manifest、PostgreSQL 元数据迁移和可选 NAS 校验归档；尚未包含回测与交易业务实现。
+当前状态：**M2 已严格收口，M3 已完成验收，M4 为下一步**。数据侧已具备可恢复分段采集、原始 Bronze envelope、严格质量门禁、不可变数据版本与数据快照；回测侧已具备 C++20 定点领域模型、Arrow/Parquet 数据门户、T+1 事件循环、撮合/费用/账户/绩效、20/60 日均线策略、CLI 与 pybind11 接口。固定离线快照、Windows MSVC 原生构建、app-local Arrow 运行库、精确列裁剪与 row-group 下推均已进入自动化门禁。
 
 ## 系统架构与建设进度
 
 ![A股日频量化系统架构与模块建设状态](docs/architecture/assets/system-architecture-status.svg)
 
-图中绿色实线模块表示已经交付的工程或服务骨架，蓝色虚线模块表示后续里程碑中的业务能力；“骨架已实现”不代表对应量化业务已经完成。详细设计、数据边界与事件时序见[总体架构与事件流](docs/architecture/02-system-architecture.md)，交付状态以[路线图与验收矩阵](docs/architecture/05-roadmap-and-acceptance.md)为准。
+图中绿色实线模块表示已经实现的能力，蓝色虚线模块表示后续里程碑中的业务能力。详细设计、数据边界与事件时序见[总体架构与事件流](docs/architecture/02-system-architecture.md)，交付状态以[路线图与验收矩阵](docs/architecture/05-roadmap-and-acceptance.md)为准。
 
 ## 架构文档
 
@@ -24,7 +24,8 @@
 ## 开发入口
 
 - [里程碑 1 环境、命令与验收](docs/development/milestone-1.md)
-- [里程碑 2 数据基础设施、命令与验收](docs/development/milestone-2.md)
+- [里程碑 2 数据基础设施与严格收口](docs/development/milestone-2.md)
+- [里程碑 3 C++ 最小回测引擎](docs/development/milestone-3.md)
 - [常见问题排查](docs/development/troubleshooting.md)
 
 首次安装项目依赖并执行完整检查：

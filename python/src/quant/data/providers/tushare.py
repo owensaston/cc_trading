@@ -17,10 +17,12 @@ from quant.data.models import (
     Exchange,
     InstrumentRecord,
     InstrumentRef,
+    PriceLimitRecord,
     ProviderCapabilities,
     ProviderError,
     ProviderErrorCode,
     TradeCalendarRecord,
+    TradingStatusRecord,
 )
 
 
@@ -89,4 +91,22 @@ class TushareProvider:
         factor_type: str = "qfq",
     ) -> DataBatch[AdjustmentFactorRecord]:
         del instruments, start_date, end_date, factor_type
+        self._unsupported()
+
+    def get_trading_status(
+        self,
+        instruments: Sequence[InstrumentRef],
+        start_date: date,
+        end_date: date,
+    ) -> DataBatch[TradingStatusRecord]:
+        del instruments, start_date, end_date
+        self._unsupported()
+
+    def get_price_limits(
+        self,
+        instruments: Sequence[InstrumentRef],
+        start_date: date,
+        end_date: date,
+    ) -> DataBatch[PriceLimitRecord]:
+        del instruments, start_date, end_date
         self._unsupported()

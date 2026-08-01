@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -29,6 +31,7 @@ class DatasetName(StrEnum):
     TRADING_STATUS = "trading_status"
     PRICE_LIMITS = "price_limits"
     ADJUSTED_DAILY_BARS = "adjusted_daily_bars"
+    CORPORATE_ACTIONS = "corporate_actions"
 
 
 class QualitySeverity(StrEnum):
@@ -161,6 +164,72 @@ class AdjustmentFactorRecord(BaseModel):
     factor_type: Literal["qfq", "hfq"]
 
 
+class TradingStatusRecord(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    local_code: str
+    exchange: Exchange
+    asset_type: AssetType
+    trade_date: date
+    status: Literal["trading", "suspended", "unknown"]
+
+
+class PriceLimitRecord(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    local_code: str
+    exchange: Exchange
+    asset_type: AssetType
+    trade_date: date
+    upper_limit: Decimal
+    lower_limit: Decimal
+    rule_version: str
+
+
+class CorporateActionRecord(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    local_code: str
+    exchange: Exchange
+    asset_type: AssetType
+    effective_date: date
+    action_type: Literal["cash_dividend", "share_ratio"]
+    cash_per_share: Decimal | None = None
+    share_ratio: Decimal | None = None
+
+
+class DataTaskRequest(BaseModel):
+    """Canonical request identity created before any provider side effect."""
+
+    model_config = ConfigDict(frozen=True)
+
+    provider_id: str
+    dataset: DatasetName
+    start_date: date | None = None
+    end_date: date | None = None
+    exchange: Exchange | None = None
+    instruments: tuple[str, ...] = ()
+    parameters: dict[str, str] = Field(default_factory=dict)
+
+    def canonical_payload(self) -> dict[str, Any]:
+        return {
+            "provider_id": self.provider_id,
+            "dataset": self.dataset.value,
+            "start_date": self.start_date.isoformat() if self.start_date else None,
+            "end_date": self.end_date.isoformat() if self.end_date else None,
+            "exchange": self.exchange.value if self.exchange else None,
+            "instruments": sorted(self.instruments),
+            "parameters": {key: self.parameters[key] for key in sorted(self.parameters)},
+        }
+
+    @property
+    def request_key(self) -> str:
+        payload = json.dumps(
+            self.canonical_payload(), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()
+
+
 class DataBatch[RecordT: BaseModel](BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -172,6 +241,9 @@ class DataBatch[RecordT: BaseModel](BaseModel):
     request_parameters: dict[str, str] = Field(default_factory=dict)
     source_schema_fingerprint: str
     records: tuple[RecordT, ...]
+    raw_records: tuple[dict[str, Any], ...] = ()
+    task_id: str | None = None
+    segment_id: str | None = None
     warnings: tuple[str, ...] = ()
 
 
@@ -232,4 +304,32 @@ class DatasetManifest(BaseModel):
     quality_report: QualityReport
     supersedes_version_id: str | None = None
     archive_status: Literal["not_configured", "pending", "archived", "failed"]
+    request_key: str = "legacy"
+    series_key: str = "legacy"
+    publication_fingerprint: str = "legacy"
     survivorship_bias_status: Literal["unresolved", "resolved"] = "unresolved"
+
+
+class SnapshotMember(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    dataset: DatasetName
+    data_version: str
+    manifest_relative_path: str
+    manifest_sha256: str
+    min_trade_date: date | None = None
+    max_trade_date: date | None = None
+
+
+class DataSnapshotManifest(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    snapshot_schema_version: Literal["1.0"] = "1.0"
+    data_snapshot_id: str
+    status: Literal["published"] = "published"
+    created_at_utc: datetime
+    start_date: date
+    end_date: date
+    members: tuple[SnapshotMember, ...]
+    survivorship_bias_status: Literal["unresolved", "resolved"] = "unresolved"
+    warnings: tuple[str, ...] = ()

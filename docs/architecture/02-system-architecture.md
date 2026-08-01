@@ -205,17 +205,18 @@ flowchart LR
     API --> WEB["Web 图表与明细"]
 ```
 
-任何策略只能引用 `published` 数据版本。Bronze/Silver/Gold 处理不得悄悄覆盖已发布文件；修订必须生成新版本。
+任何策略只能引用由 `published` 成员组成并已验证的不可变数据快照。Bronze/Silver/Gold 处理不得悄悄覆盖已发布文件；修订必须生成新版本，回测请求必须显式切换到新的 `data_snapshot_id`。
 
 ## 7. 回测事件流
 
 ```mermaid
 flowchart TD
-    Start["解析并校验 BacktestRequest"] --> Load["锁定代码、规则和 published 数据版本"]
+    Start["解析并校验 BacktestRequest 1.1"] --> Load["验证并锁定 data_snapshot_id、代码和规则"]
     Load --> Init["初始化日历、账户、策略和随机种子"]
     Init --> Next{"还有交易日？"}
     Next -->|"否"| Final["计算最终指标并封存实验"]
-    Next -->|"是"| Corp["盘前应用当日可见公司行为"]
+    Next -->|"是"| Release["释放上一交易日买入的 T+1 可卖数量"]
+    Release --> Corp["盘前应用当日可见公司行为"]
     Corp --> Open["开盘处理此前待成交订单"]
     Open --> Match["停牌/涨跌停/流动性/滑点/费用撮合"]
     Match --> Ledger["原子更新现金、持仓、冻结量和成交"]
