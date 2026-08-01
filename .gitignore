@@ -42,6 +42,8 @@ vcpkg_installed/
 # Node / Web
 node_modules/
 web/dist/
+web/test-results/
+web/playwright-report/
 *.tsbuildinfo
 
 # IDE and operating system

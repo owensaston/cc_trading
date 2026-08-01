@@ -2,7 +2,7 @@
 
 本仓库用于建设一套个人使用、可长期维护、结果可追溯，并为未来实盘接入预留边界的 A 股日频量化研究与模拟交易系统。
 
-当前状态：**M2 已严格收口，M3 已完成验收，M4 为下一步**。数据侧已具备可恢复分段采集、原始 Bronze envelope、严格质量门禁、不可变数据版本与数据快照；回测侧已具备 C++20 定点领域模型、Arrow/Parquet 数据门户、T+1 事件循环、撮合/费用/账户/绩效、20/60 日均线策略、CLI 与 pybind11 接口。固定离线快照、Windows MSVC 原生构建、app-local Arrow 运行库、精确列裁剪与 row-group 下推均已进入自动化门禁。
+当前状态：**M2 已严格收口，M3/M4 已实现，M5 为下一步**。系统现已具备不可变数据快照、C++20 确定性回测核心，以及单用户登录、受控 Python 策略版本、PostgreSQL 持久任务、独立 Worker、SSE 进度、实验索引和 Vue 深色研究工作台。510300 仅作为“沪深300 ETF代理”基准，固定离线快照、Windows MSVC 原生构建和 Web/API 自动化门禁均不依赖在线数据源。
 
 ## 系统架构与建设进度
 
@@ -26,6 +26,7 @@
 - [里程碑 1 环境、命令与验收](docs/development/milestone-1.md)
 - [里程碑 2 数据基础设施与严格收口](docs/development/milestone-2.md)
 - [里程碑 3 C++ 最小回测引擎](docs/development/milestone-3.md)
+- [里程碑 4 API、Worker 与 Web 工作台](docs/development/milestone-4.md)
 - [常见问题排查](docs/development/troubleshooting.md)
 
 首次安装项目依赖并执行完整检查：
@@ -33,6 +34,7 @@
 ```powershell
 & .\tools\bootstrap.ps1
 & .\tools\check.ps1
+& .\tools\check-m4.ps1
 ```
 
 ## 已确定的技术边界
@@ -40,6 +42,8 @@
 - C++20 提供确定性的回测、撮合、账户、风控与绩效核心。
 - Python 3.12 负责数据接入、研究、策略、API 和任务编排。
 - Vue 3 + TypeScript 提供仅限家庭局域网访问的 Web 工作台。
+- Web 只调用 FastAPI；PostgreSQL 是任务事实源，Redis 只负责通知、SSE 唤醒和登录限流。
+- 受控策略禁止导入和系统访问，并在有超时、内存上限的独立子进程中执行。
 - C++ 核心以库、CLI 和 pybind11 扩展三种形态交付；Python Worker 在 Windows 调用该扩展。
 - PostgreSQL、Redis 和可选 MLflow 运行于 Docker Desktop/WSL2。
 - PostgreSQL 保存事务性元数据；Parquet 保存大规模时序数据和实验明细。

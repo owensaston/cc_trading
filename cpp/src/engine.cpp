@@ -314,8 +314,15 @@ Money transfer_fee_for(Money value, AssetType asset_type, const FeeSchedule& sch
 BacktestApplicationService::BacktestApplicationService(
     IDataPortal& portal, IStrategy& strategy, IRiskManager& risk_manager, IMatcher& matcher,
     IPerformanceAnalyzer& performance
+) : BacktestApplicationService(
+    portal, strategy, risk_manager, matcher, performance, nullptr
+) {}
+
+BacktestApplicationService::BacktestApplicationService(
+    IDataPortal& portal, IStrategy& strategy, IRiskManager& risk_manager, IMatcher& matcher,
+    IPerformanceAnalyzer& performance, IProgressObserver* progress_observer
 ) : portal_(portal), strategy_(strategy), risk_manager_(risk_manager), matcher_(matcher),
-    performance_(performance) {}
+    performance_(performance), progress_observer_(progress_observer) {}
 
 BacktestResult BacktestApplicationService::run(const BacktestRequest& request) const {
     if (request.request_schema_version != "1.1" || request.data_snapshot_id.empty()
@@ -349,6 +356,7 @@ BacktestResult BacktestApplicationService::run(const BacktestRequest& request) c
         throw DomainError("INVALID_TRADING_CALENDAR", "Trading dates must be unique and sorted.");
     }
 
+    std::size_t completed_days = 0;
     for (const auto date : trading_dates) {
         journal(date, "DAY_STARTED");
         ledger.release_t_plus_one();
@@ -543,6 +551,12 @@ BacktestResult BacktestApplicationService::run(const BacktestRequest& request) c
             still_pending.push_back(std::move(order));
         }
         journal(date, "DAILY_SNAPSHOT");
+        ++completed_days;
+        if (progress_observer_ != nullptr) {
+            progress_observer_->on_progress({
+                completed_days, trading_dates.size(), date, "daily_snapshot"
+            });
+        }
         pending = std::move(still_pending);
     }
     result.metrics = performance_.analyze(

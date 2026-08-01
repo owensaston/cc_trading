@@ -47,10 +47,12 @@ def _request() -> BacktestRequest:
 
 def test_cli_equivalent_and_python_strategy_have_identical_domain_hash(tmp_path: Path) -> None:
     request = _request()
+    progress: list[dict[str, object]] = []
     built_in = run(
         request,
         data_root=DATA_ROOT,
         artifact_root=tmp_path / "built-in",
+        progress=progress.append,
     )
     python_strategy = run(
         request,
@@ -63,6 +65,8 @@ def test_cli_equivalent_and_python_strategy_have_identical_domain_hash(tmp_path:
     assert built_in.metrics == python_strategy.metrics
     assert built_in.deterministic_result_hash == GOLDEN["deterministic_result_hash"]
     assert built_in.metrics == GOLDEN["metrics"]
+    assert len(progress) == GOLDEN["artifact_rows"]["daily_assets.parquet"]
+    assert progress[-1]["completed_days"] == progress[-1]["total_days"]
     artifact_directory = Path(built_in.artifact_directory)
     assert {
         name: pq.ParquetFile(artifact_directory / name).metadata.num_rows

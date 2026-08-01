@@ -131,11 +131,28 @@ private:
     std::size_t long_window_;
 };
 
+struct BacktestProgress final {
+    std::size_t completed_days{};
+    std::size_t total_days{};
+    TradingDate trading_date{};
+    std::string phase{"daily_snapshot"};
+};
+
+class IProgressObserver {
+public:
+    virtual ~IProgressObserver() = default;
+    virtual void on_progress(const BacktestProgress& progress) = 0;
+};
+
 class BacktestApplicationService final {
 public:
     BacktestApplicationService(IDataPortal& portal, IStrategy& strategy,
                                IRiskManager& risk_manager, IMatcher& matcher,
                                IPerformanceAnalyzer& performance);
+    BacktestApplicationService(IDataPortal& portal, IStrategy& strategy,
+                               IRiskManager& risk_manager, IMatcher& matcher,
+                               IPerformanceAnalyzer& performance,
+                               IProgressObserver* progress_observer);
 
     [[nodiscard]] BacktestResult run(const BacktestRequest& request) const;
 
@@ -145,6 +162,7 @@ private:
     IRiskManager& risk_manager_;
     IMatcher& matcher_;
     IPerformanceAnalyzer& performance_;
+    IProgressObserver* progress_observer_;
 };
 
 [[nodiscard]] Money commission_for(Money value, const FeeSchedule& schedule);

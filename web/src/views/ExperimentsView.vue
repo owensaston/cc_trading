@@ -1,0 +1,4 @@
+<script setup lang="ts">
+import { onMounted,ref } from "vue";import { api,type Experiment } from "../api";const items=ref<Experiment[]>([]);onMounted(async()=>{items.value=(await api<{items:Experiment[]}>("/experiments")).items;});
+</script>
+<template><section class="page-head"><div><h2>实验管理</h2><p>确定性哈希、不可变产物与策略/数据快照引用。</p></div></section><div class="panel table-wrap"><table><thead><tr><th>实验</th><th>累计收益</th><th>最大回撤</th><th>Sharpe</th><th>确定性哈希</th></tr></thead><tbody><tr v-for="e in items" :key="e.experiment_id"><td><router-link class="link" :to="`/experiments/${e.experiment_id}`">{{e.experiment_id}}</router-link></td><td :class="Number(e.metrics.cumulative_return)>=0?'up':'down'">{{e.metrics.cumulative_return}}</td><td class="down">{{e.metrics.maximum_drawdown}}</td><td>{{e.metrics.sharpe}}</td><td>{{e.deterministic_result_hash.slice(0,16)}}…</td></tr></tbody></table><div v-if="!items.length" class="empty">尚无完成的实验</div></div></template>

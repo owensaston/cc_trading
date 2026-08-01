@@ -40,6 +40,15 @@ class Settings(BaseSettings):
     coverage_warning_drop_ratio: float = Field(default=0.05, ge=0, le=1)
     coverage_error_drop_ratio: float = Field(default=0.20, ge=0, le=1)
     staging_retention_days: int = Field(default=7, ge=1, le=365)
+    session_ttl_hours: int = Field(default=12, ge=1, le=168)
+    worker_poll_seconds: float = Field(default=2.0, gt=0, le=60)
+    worker_lease_seconds: int = Field(default=30, ge=10, le=600)
+    worker_heartbeat_seconds: int = Field(default=10, ge=1, le=300)
+    worker_max_attempts: int = Field(default=3, ge=1, le=10)
+    task_timeout_seconds: int = Field(default=900, ge=10, le=86_400)
+    task_memory_limit_mb: int = Field(default=4096, ge=256, le=65_536)
+    sse_heartbeat_seconds: int = Field(default=15, ge=5, le=120)
+    web_origin: str = "http://127.0.0.1:5173"
 
     def safe_summary(self) -> dict[str, str | int]:
         """Return diagnostics without connection strings or credentials."""

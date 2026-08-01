@@ -7,17 +7,30 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
+    "dev": "vite --host 0.0.0.0",
     "build": "vue-tsc --noEmit && vite build",
+    "generate:api": "openapi-typescript openapi.json -o src/generated/api.d.ts",
     "test": "vitest run",
-    "check": "npm run test && npm run build"
+    "test:e2e": "playwright test",
+    "check": "npm run generate:api && npm run test && npm run build"
   },
   "dependencies": {
-    "vue": "^3.5.13"
+    "@monaco-editor/loader": "^1.7.0",
+    "echarts": "^6.0.0",
+    "katex": "^0.16.22",
+    "monaco-editor": "^0.52.2",
+    "naive-ui": "^2.42.0",
+    "pinia": "^3.0.0",
+    "vue": "^3.5.13",
+    "vue-router": "^4.5.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.55.0",
     "@types/node": "^24.0.0",
     "@vitejs/plugin-vue": "^5.2.1",
+    "@vue/test-utils": "^2.4.6",
+    "happy-dom": "^18.0.0",
+    "openapi-typescript": "^7.9.0",
     "typescript": "~5.7.3",
     "vite": "^6.2.0",
     "vitest": "^3.0.7",

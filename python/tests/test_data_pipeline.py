@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import os
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from pathlib import Path
 
 import pyarrow.parquet as pq
+from pytest import MonkeyPatch
 
 from quant.data.metadata import InMemoryMetadataRepository
 from quant.data.models import (
@@ -17,7 +20,31 @@ from quant.data.models import (
     TradeCalendarRecord,
 )
 from quant.data.pipeline import DataIngestionService
-from quant.data.storage import DataLakePublisher
+from quant.data.storage import DataLakePublisher, atomic_replace
+
+
+def test_atomic_replace_retries_a_transient_windows_lock(
+    tmp_path: Path, monkeypatch: MonkeyPatch
+) -> None:
+    source = tmp_path / "source"
+    target = tmp_path / "target"
+    source.write_text("ready", encoding="utf-8")
+    original = os.replace
+    calls = 0
+
+    def transient_replace(first: Path, second: Path) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise PermissionError("scanner lock")
+        original(first, second)
+
+    monkeypatch.setattr("quant.data.storage.os.replace", transient_replace)
+    monkeypatch.setattr("quant.data.storage.time.sleep", lambda _: None)
+    atomic_replace(source, target)
+
+    assert calls == 2
+    assert target.read_text(encoding="utf-8") == "ready"
 
 
 def daily_batch(*, invalid_ohlc: bool = False) -> DataBatch[DailyBarSourceRecord]:

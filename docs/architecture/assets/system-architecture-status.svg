@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1120" viewBox="0 0 1440 1120" role="img" aria-labelledby="title desc">
   <title id="title">A股日频量化研究与模拟交易系统架构与建设状态</title>
-  <desc id="desc">展示浏览器、Web、Python、C++核心、基础设施与数据存储之间的关系，并区分 M0 到 M3 已实现的能力和 M4 以后待实现模块。</desc>
+  <desc id="desc">展示浏览器、Web、Python、C++核心、基础设施与数据存储之间的关系，并区分 M0 到 M4 已实现的能力和 M5 以后待实现模块。</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#07111f"/>
@@ -54,10 +54,10 @@
       <rect x="0" y="0" width="168" height="34" rx="17" fill="#123c33" stroke="#3dc792"/>
       <circle cx="18" cy="17" r="7" fill="#52d5a5"/>
       <path d="M14.5 17l2.2 2.2 4.6-5" fill="none" stroke="#071a15" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      <text class="status" x="32" y="21" fill="#8ff0cb">已实现 · M0–M3 核心</text>
+      <text class="status" x="32" y="21" fill="#8ff0cb">已实现 · M0–M4 闭环</text>
       <rect x="182" y="0" width="160" height="34" rx="17" fill="#152a46" stroke="#4f83c5" stroke-dasharray="6 4"/>
       <circle cx="200" cy="17" r="7" fill="#76a9e8"/>
-      <text class="status" x="214" y="21" fill="#a9cdf6">待实现 · M4 以后</text>
+      <text class="status" x="214" y="21" fill="#a9cdf6">待实现 · M5 以后</text>
     </g>
   </g>
 
@@ -84,18 +84,18 @@
 
     <rect class="done-box" x="308" y="164" width="314" height="90" rx="13"/>
     <text class="module-title" x="330" y="192">Vue 3 + TypeScript + Vite</text>
-    <text class="module-copy" x="330" y="216">✓ 深色工作台骨架 · 构建与测试</text>
-    <text class="status" x="330" y="239" fill="#75e3ba">工程骨架已实现 · M1</text>
+    <text class="module-copy" x="330" y="216">✓ 深色工作台 · 路由 · 图表 · 编辑器</text>
+    <text class="status" x="330" y="239" fill="#75e3ba">研究工作台已实现 · M4</text>
 
     <rect class="done-box" x="646" y="164" width="334" height="90" rx="13"/>
     <text class="module-title" x="668" y="192">FastAPI + 独立 Worker</text>
-    <text class="module-copy" x="668" y="216">✓ 健康检查 · 配置 · 结构化日志</text>
-    <text class="status" x="668" y="239" fill="#75e3ba">工程骨架已实现 · M1</text>
+    <text class="module-copy" x="668" y="216">✓ 登录 · REST · SSE · 持久任务 Worker</text>
+    <text class="status" x="668" y="239" fill="#75e3ba">控制平面已实现 · M4</text>
 
-    <rect class="planned-box" x="1004" y="164" width="358" height="90" rx="13"/>
+    <rect class="done-box" x="1004" y="164" width="358" height="90" rx="13"/>
     <text class="module-title" x="1026" y="192">研究工作台业务闭环</text>
     <text class="module-copy" x="1026" y="216">REST /api/v1 · SSE · 实验与任务页面</text>
-    <text class="status" x="1026" y="239" fill="#9cc7f7">待实现 · M4</text>
+    <text class="status" x="1026" y="239" fill="#75e3ba">端到端闭环已实现 · M4</text>
   </g>
 
   <!-- Python band -->
@@ -115,11 +115,11 @@
     <text class="module-copy" x="684" y="429">20/60 日均线 → 多因子 → 机器学习</text>
     <text class="status" x="684" y="455" fill="#75e3ba">20/60 基准与回调已实现 · M3</text>
 
-    <rect class="planned-box" x="1016" y="354" width="346" height="120" rx="13"/>
+    <rect class="done-box" x="1016" y="354" width="346" height="120" rx="13"/>
     <text class="module-title" x="1038" y="382">任务与实验编排</text>
     <text class="module-copy" x="1038" y="407">数据任务 ✓ · 回测任务 · 每日模拟流程</text>
     <text class="module-copy" x="1038" y="429">幂等、重试、审计与进度事件</text>
-    <text class="status" x="1038" y="455" fill="#9cc7f7">数据 M2 ✓ · 回测/模拟 M4/M6</text>
+    <text class="status" x="1038" y="455" fill="#75e3ba">回测任务 M4 ✓ · 模拟交易 M6</text>
   </g>
 
   <!-- C++ band -->
@@ -195,10 +195,10 @@
       <text class="roadmap" x="348" y="23">✓ M2</text><text class="module-copy" x="348" y="43">数据基础设施</text>
       <rect x="488" y="0" width="144" height="58" rx="10" fill="#173f35" stroke="#3dc792"/>
       <text class="roadmap" x="504" y="23">✓ M3</text><text class="module-copy" x="504" y="43">最小回测引擎</text>
-      <rect x="644" y="0" width="144" height="58" rx="10" fill="#172d49" stroke="#6ca6ec" stroke-width="2"/>
-      <text class="roadmap" x="660" y="23">M4 · 下一步</text><text class="module-copy" x="660" y="43">Web 闭环</text>
-      <rect x="800" y="0" width="144" height="58" rx="10" fill="#13243a" stroke="#4f83c5" stroke-dasharray="6 4"/>
-      <text class="roadmap" x="816" y="23">M5</text><text class="module-copy" x="816" y="43">实验复现</text>
+      <rect x="644" y="0" width="144" height="58" rx="10" fill="#173f35" stroke="#3dc792"/>
+      <text class="roadmap" x="660" y="23">✓ M4</text><text class="module-copy" x="660" y="43">Web 闭环</text>
+      <rect x="800" y="0" width="144" height="58" rx="10" fill="#172d49" stroke="#6ca6ec" stroke-width="2"/>
+      <text class="roadmap" x="816" y="23">M5 · 下一步</text><text class="module-copy" x="816" y="43">实验复现</text>
       <rect x="956" y="0" width="144" height="58" rx="10" fill="#13243a" stroke="#4f83c5" stroke-dasharray="6 4"/>
       <text class="roadmap" x="972" y="23">M6</text><text class="module-copy" x="972" y="43">模拟交易</text>
       <rect x="1112" y="0" width="220" height="58" rx="10" fill="#13243a" stroke="#4f83c5" stroke-dasharray="6 4"/>
@@ -206,5 +206,5 @@
     </g>
   </g>
 
-  <text x="1386" y="1100" text-anchor="end" fill="#60758f" font-size="11">状态基线：M2 严格收口；M3 验收完成；M4 API 与 Web 工作台闭环为下一步</text>
+  <text x="1386" y="1100" text-anchor="end" fill="#60758f" font-size="11">状态基线：M2 严格收口；M3/M4 已实现；M5 完整实验复现为下一步</text>
 </svg>

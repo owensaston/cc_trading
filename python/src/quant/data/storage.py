@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import time
 from collections import defaultdict
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -41,6 +42,19 @@ def canonical_json_bytes(value: Any) -> bytes:
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
+
+
+def atomic_replace(source: Path, target: Path, *, attempts: int = 6) -> None:
+    """Atomically replace a path, tolerating short-lived Windows scanner locks."""
+
+    for attempt in range(attempts):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt + 1 == attempts:
+                raise
+            time.sleep(0.05 * (2**attempt))
 
 
 class DataLakePublisher:
@@ -122,10 +136,10 @@ class DataLakePublisher:
         )
         if not target.exists():
             pq.write_table(table, temporary, compression="zstd")
-            os.replace(temporary, target)
+            atomic_replace(temporary, target)
         temporary_sidecar = sidecar.with_suffix(".json.tmp")
         temporary_sidecar.write_text(batch.model_dump_json(), encoding="utf-8")
-        os.replace(temporary_sidecar, sidecar)
+        atomic_replace(temporary_sidecar, sidecar)
         return target
 
     def load_bronze_batch(self, relative_path: str) -> DataBatch[Any]:
@@ -186,7 +200,7 @@ class DataLakePublisher:
                 canonical_json_bytes(json.loads(quality_report.model_dump_json()))
             )
             final_root.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(staging, final_root)
+            atomic_replace(staging, final_root)
         except Exception:
             shutil.rmtree(staging, ignore_errors=True)
             raise
@@ -344,7 +358,7 @@ class DataLakePublisher:
             if sha256_file(source) != sha256_file(temporary):
                 temporary.unlink(missing_ok=True)
                 return False
-            os.replace(temporary, target)
+            atomic_replace(temporary, target)
             return True
         except OSError:
             return False

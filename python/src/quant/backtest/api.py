@@ -154,6 +154,7 @@ def run(
     *,
     data_root: Path,
     artifact_root: Path,
+    progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> BacktestResult:
     native = import_module("quant._quant_core")
 
@@ -177,11 +178,16 @@ def run(
         return converted
 
     try:
-        payload = native.run_backtest_json(
+        arguments = (
             request.model_dump_json(),
             str(data_root),
             str(artifact_root),
             native_callback if callback is not None else None,
+        )
+        payload = (
+            native.run_backtest_json(*arguments, progress)
+            if progress is not None
+            else native.run_backtest_json(*arguments)
         )
     except native.QuantCoreError as error:
         raise BacktestError(

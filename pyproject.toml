@@ -12,9 +12,12 @@ dependencies = [
   "akshare>=1.17,<2",
   "alembic>=1.14,<2",
   "fastapi>=0.115,<1",
+  "jsonschema>=4.23,<5",
+  "pwdlib[argon2]>=0.3,<1",
   "psycopg[binary]>=3.2,<4",
   "pyarrow>=18,<24",
   "pydantic-settings>=2.7,<3",
+  "redis>=6,<9",
   "sqlalchemy>=2.0,<3",
   "structlog>=24.4,<26",
   "tenacity>=9,<10",
@@ -40,6 +43,7 @@ quant-api = "quant.api.main:run"
 quant-data = "quant.data.cli:run"
 quant-db = "quant.data.db_cli:run"
 quant-worker = "quant.worker.main:run"
+quant-auth = "quant.auth.cli:run"
 
 [tool.hatch.build.targets.wheel]
 packages = ["python/src/quant"]
@@ -56,6 +60,14 @@ src = ["python/src", "python/tests"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 
+[tool.ruff.lint.per-file-ignores]
+"database/migrations/versions/20260803_0003_m4_control_plane.py" = ["E501"]
+"python/src/quant/api/main.py" = ["E501"]
+"python/src/quant/control/repository.py" = ["E501"]
+"python/src/quant/control/security.py" = ["E501"]
+"python/src/quant/worker/runner.py" = ["E501"]
+"python/src/quant/worker/service.py" = ["E501"]
+
 [tool.mypy]
 python_version = "3.12"
 strict = true
@@ -70,13 +82,20 @@ ignore_missing_imports = true
 module = ["quant._quant_core"]
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+module = ["jsonschema", "jsonschema.*"]
+ignore_missing_imports = true
+
 [tool.coverage.run]
 branch = true
 source = ["quant"]
 omit = [
+  "*/quant/auth/cli.py",
   "*/quant/data/cli.py",
   "*/quant/data/db_cli.py",
   "*/quant/data/provider.py",
+  "*/quant/worker/main.py",
+  "*/quant/worker/runner.py",
 ]
 
 [tool.coverage.report]

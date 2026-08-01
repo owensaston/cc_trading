@@ -27,10 +27,11 @@
 - 大规模实验明细已落为 ZSTD Parquet，并由实验 Manifest 校验哈希与行数。
 - 退出证据：Windows MSVC Release 构建、CTest、CLI、pybind、app-local Arrow DLL、Python 原生契约、固定黄金哈希、篡改检测、列裁剪与基于日期统计的 row-group 下推均通过；vcpkg baseline 保留为完整依赖构建选项，默认离线门禁复用 uv 锁定的 PyArrow wheel。
 
-### M4：API 与 Web 工作台闭环
+### M4：API 与 Web 工作台闭环（已实现）
 
-- 实现 FastAPI、Worker、PostgreSQL/Redis 任务状态、策略编辑、回测发起、SSE 进度及深色终端式结果页面。
-- 退出条件：从 Web 提交回测并展示净值、回撤、指标、订单、成交、持仓、日志与一个基准的端到端测试通过。
+- 已实现单用户 Argon2 登录、CSRF 会话、受控策略不可变版本、PostgreSQL 租约任务、Redis 降级通知、独立受限子进程、SSE 断点续传和实验索引。
+- 已实现深色 Web 工作台的数据、策略、回测任务和实验页面，并展示净值、回撤、指标、订单、成交、持仓、日志及明确标识的 510300 ETF代理基准。
+- 退出证据：Python静态检查与离线测试、Windows原生构建/CTest/pybind契约、Web类型构建/单测和生产依赖审计通过；数据库与浏览器验收由 `tools/check-m4.ps1` 显式开启。
 
 ### M5：实验可复现
 

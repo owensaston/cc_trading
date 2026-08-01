@@ -20,11 +20,11 @@ function Assert-NativeSuccess([string]$Step) {
 Push-Location $repoRoot
 try {
     if (-not $SkipPython) {
-        uv run ruff check python database/migrations tools/smoke_metadata.py
+        uv run ruff check python database/migrations tools
         Assert-NativeSuccess "Ruff"
         uv run mypy
         Assert-NativeSuccess "mypy"
-        $pytestRunsRoot = Join-Path $repoRoot ".tools\pytest-runs"
+        $pytestRunsRoot = "C:\tmp\quant-pytest-runs"
         $pytestTempRoot = Join-Path $pytestRunsRoot ("run-{0}-{1}" -f $PID, [guid]::NewGuid().ToString("N"))
         New-Item -ItemType Directory -Force -Path $pytestRunsRoot | Out-Null
         New-Item -ItemType Directory -Force -Path $pytestTempRoot | Out-Null
@@ -38,6 +38,8 @@ try {
     }
 
     if (-not $SkipWeb) {
+        uv run python tools/export_openapi.py --output web/openapi.json
+        Assert-NativeSuccess "OpenAPI export"
         Push-Location (Join-Path $repoRoot "web")
         try {
             npm run check
@@ -60,8 +62,17 @@ try {
         Assert-NativeSuccess "CTest"
         uv run cmake --install build/windows-msvc-wheel-release --config Release
         Assert-NativeSuccess "pybind installation"
-        uv run pytest python/tests/native --no-cov
-        Assert-NativeSuccess "Python native contract tests"
+        $nativePytestRunsRoot = "C:\tmp\quant-pytest-runs"
+        $nativePytestTempRoot = Join-Path $nativePytestRunsRoot ("native-{0}-{1}" -f $PID, [guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Force -Path $nativePytestRunsRoot | Out-Null
+        New-Item -ItemType Directory -Force -Path $nativePytestTempRoot | Out-Null
+        try {
+            uv run pytest python/tests/native --no-cov --basetemp $nativePytestTempRoot
+            Assert-NativeSuccess "Python native contract tests"
+        }
+        finally {
+            Remove-Item -LiteralPath $nativePytestTempRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 
     if (-not $SkipCompose) {

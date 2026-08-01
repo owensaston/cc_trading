@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Final
@@ -18,7 +17,7 @@ from quant.data.models import (
     DataSnapshotManifest,
     SnapshotMember,
 )
-from quant.data.storage import canonical_json_bytes, sha256_file
+from quant.data.storage import atomic_replace, canonical_json_bytes, sha256_file
 
 REQUIRED_SNAPSHOT_DATASETS: Final[frozenset[DatasetName]] = frozenset(
     {
@@ -96,7 +95,7 @@ class DataSnapshotService:
             hashlib.sha256(payload).hexdigest() + "  manifest.json\n", encoding="ascii"
         )
         directory.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(staging, directory)
+        atomic_replace(staging, directory)
         try:
             self.repository.save_snapshot(snapshot)
         except Exception:

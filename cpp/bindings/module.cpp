@@ -27,6 +27,24 @@ private:
     py::object callback_;
 };
 
+class PythonProgressObserver final : public IProgressObserver {
+public:
+    explicit PythonProgressObserver(py::object callback) : callback_(std::move(callback)) {}
+
+    void on_progress(const BacktestProgress& progress) override {
+        py::gil_scoped_acquire acquire;
+        py::dict value;
+        value["completed_days"] = progress.completed_days;
+        value["total_days"] = progress.total_days;
+        value["trading_date"] = progress.trading_date;
+        value["phase"] = progress.phase;
+        callback_(value);
+    }
+
+private:
+    py::object callback_;
+};
+
 }  // namespace
 
 PYBIND11_MODULE(_quant_core, module) {
@@ -78,17 +96,22 @@ PYBIND11_MODULE(_quant_core, module) {
     module.def(
         "run_backtest_json",
         [](const std::string& request, const std::string& data_root,
-           const std::string& artifact_root, py::object strategy) {
-            if (strategy.is_none()) {
-                py::gil_scoped_release release;
-                return run_backtest_json(request, data_root, artifact_root);
+           const std::string& artifact_root, py::object strategy, py::object progress) {
+            std::unique_ptr<PythonStrategy> strategy_adapter;
+            std::unique_ptr<PythonProgressObserver> progress_adapter;
+            if (!strategy.is_none()) {
+                strategy_adapter = std::make_unique<PythonStrategy>(std::move(strategy));
             }
-            PythonStrategy adapter(std::move(strategy));
+            if (!progress.is_none()) {
+                progress_adapter = std::make_unique<PythonProgressObserver>(std::move(progress));
+            }
             py::gil_scoped_release release;
-            return run_backtest_json(request, data_root, artifact_root, &adapter);
+            return run_backtest_json(
+                request, data_root, artifact_root, strategy_adapter.get(), progress_adapter.get()
+            );
         },
         py::arg("request"), py::arg("data_root"), py::arg("artifact_root"),
-        py::arg("strategy") = py::none()
+        py::arg("strategy") = py::none(), py::arg("progress") = py::none()
     );
     module.def("verify_experiment_json", &verify_experiment_json);
 }

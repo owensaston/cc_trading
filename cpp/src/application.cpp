@@ -286,12 +286,20 @@ std::string run_backtest_json(
     const std::string& request_text, const std::filesystem::path& data_root,
     const std::filesystem::path& artifact_root
 ) {
-    return run_backtest_json(request_text, data_root, artifact_root, nullptr);
+    return run_backtest_json(request_text, data_root, artifact_root, nullptr, nullptr);
 }
 
 std::string run_backtest_json(
     const std::string& request_text, const std::filesystem::path& data_root,
     const std::filesystem::path& artifact_root, IStrategy* supplied_strategy
+) {
+    return run_backtest_json(request_text, data_root, artifact_root, supplied_strategy, nullptr);
+}
+
+std::string run_backtest_json(
+    const std::string& request_text, const std::filesystem::path& data_root,
+    const std::filesystem::path& artifact_root, IStrategy* supplied_strategy,
+    IProgressObserver* progress_observer
 ) {
     json request_value;
     BacktestRequest request;
@@ -322,7 +330,9 @@ std::string run_backtest_json(
     BasicRiskManager risk;
     DailyMatcher matcher;
     PerformanceAnalyzer performance;
-    BacktestApplicationService application(portal, strategy, risk, matcher, performance);
+    BacktestApplicationService application(
+        portal, strategy, risk, matcher, performance, progress_observer
+    );
     auto result = application.run(request);
     auto domain_result = result_json(result);
     const auto deterministic_hash = sha256_text(json({
