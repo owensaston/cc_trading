@@ -54,10 +54,10 @@
       <rect x="0" y="0" width="150" height="34" rx="17" fill="#123c33" stroke="#3dc792"/>
       <circle cx="18" cy="17" r="7" fill="#52d5a5"/>
       <path d="M14.5 17l2.2 2.2 4.6-5" fill="none" stroke="#071a15" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-      <text class="status" x="32" y="21" fill="#8ff0cb">已实现 · M0/M1</text>
+      <text class="status" x="32" y="21" fill="#8ff0cb">已实现 · M0–M2</text>
       <rect x="164" y="0" width="178" height="34" rx="17" fill="#152a46" stroke="#4f83c5" stroke-dasharray="6 4"/>
       <circle cx="182" cy="17" r="7" fill="#76a9e8"/>
-      <text class="status" x="196" y="21" fill="#a9cdf6">待实现 · M2 以后</text>
+      <text class="status" x="196" y="21" fill="#a9cdf6">待实现 · M3 以后</text>
     </g>
   </g>
 
@@ -103,11 +103,11 @@
     <rect x="284" y="310" width="1102" height="190" rx="18" fill="#0d1826" stroke="#293b52"/>
     <text class="band-label" x="308" y="336">PYTHON 3.12 · 数据、研究与编排</text>
 
-    <rect class="planned-box" x="308" y="354" width="330" height="120" rx="13"/>
+    <rect class="done-box" x="308" y="354" width="330" height="120" rx="13"/>
     <text class="module-title" x="330" y="382">统一 MarketDataProvider</text>
     <text class="module-copy" x="330" y="407">证券主数据 · 日历 · 日K · 复权</text>
     <text class="module-copy" x="330" y="429">采集 → 校验 → 原子发布 → 版本登记</text>
-    <text class="status" x="330" y="455" fill="#9cc7f7">待实现 · M2</text>
+    <text class="status" x="330" y="455" fill="#75e3ba">数据链路已实现 · M2</text>
 
     <rect class="planned-box" x="662" y="354" width="330" height="120" rx="13"/>
     <text class="module-title" x="684" y="382">因子与策略运行时</text>
@@ -157,11 +157,11 @@
     <text class="module-copy" x="330" y="864">元数据 / 任务 / 索引 ｜ 队列 / 缓存</text>
     <text class="status" x="330" y="884" fill="#75e3ba">服务配置已实现 · M1</text>
 
-    <rect class="planned-box" x="634" y="790" width="354" height="106" rx="13"/>
+    <rect class="done-box" x="634" y="790" width="354" height="106" rx="13"/>
     <text class="module-title" x="656" y="818">Bronze / Silver / Gold 数据湖</text>
     <text class="module-copy" x="656" y="843">Parquet + 不可变版本 + 校验清单</text>
     <text class="module-copy" x="656" y="864">热数据：本机 SSD ｜ 归档：NAS</text>
-    <text class="status" x="656" y="884" fill="#9cc7f7">待实现 · M2</text>
+    <text class="status" x="656" y="884" fill="#75e3ba">已实现 · M2</text>
 
     <rect class="planned-box" x="1012" y="790" width="350" height="106" rx="13"/>
     <text class="module-title" x="1034" y="818">可复现实验事实源</text>
@@ -191,10 +191,10 @@
       <text class="roadmap" x="16" y="23">✓ M0</text><text class="module-copy" x="16" y="43">架构基线</text>
       <rect x="156" y="0" width="164" height="58" rx="10" fill="#173f35" stroke="#3dc792"/>
       <text class="roadmap" x="172" y="23">✓ M1</text><text class="module-copy" x="172" y="43">工程与环境骨架</text>
-      <rect x="332" y="0" width="144" height="58" rx="10" fill="#172d49" stroke="#6ca6ec" stroke-width="2"/>
-      <text class="roadmap" x="348" y="23">M2 · 下一步</text><text class="module-copy" x="348" y="43">数据基础设施</text>
-      <rect x="488" y="0" width="144" height="58" rx="10" fill="#13243a" stroke="#4f83c5" stroke-dasharray="6 4"/>
-      <text class="roadmap" x="504" y="23">M3</text><text class="module-copy" x="504" y="43">最小回测引擎</text>
+      <rect x="332" y="0" width="144" height="58" rx="10" fill="#173f35" stroke="#3dc792"/>
+      <text class="roadmap" x="348" y="23">✓ M2</text><text class="module-copy" x="348" y="43">数据基础设施</text>
+      <rect x="488" y="0" width="144" height="58" rx="10" fill="#172d49" stroke="#6ca6ec" stroke-width="2"/>
+      <text class="roadmap" x="504" y="23">M3 · 下一步</text><text class="module-copy" x="504" y="43">最小回测引擎</text>
       <rect x="644" y="0" width="144" height="58" rx="10" fill="#13243a" stroke="#4f83c5" stroke-dasharray="6 4"/>
       <text class="roadmap" x="660" y="23">M4</text><text class="module-copy" x="660" y="43">Web 闭环</text>
       <rect x="800" y="0" width="144" height="58" rx="10" fill="#13243a" stroke="#4f83c5" stroke-dasharray="6 4"/>
@@ -206,5 +206,5 @@
     </g>
   </g>
 
-  <text x="1386" y="1100" text-anchor="end" fill="#60758f" font-size="11">状态基线：里程碑 1 完成</text>
+  <text x="1386" y="1100" text-anchor="end" fill="#60758f" font-size="11">状态基线：里程碑 2 完成</text>
 </svg>

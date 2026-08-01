@@ -1,6 +1,7 @@
 function Import-DockerEnvironment {
-    if (Get-Command docker -ErrorAction SilentlyContinue) {
-        return
+    $existing = Get-Command docker -ErrorAction SilentlyContinue
+    if ($existing) {
+        return $existing.Source
     }
 
     $candidateDirectories = @()
@@ -21,7 +22,9 @@ function Import-DockerEnvironment {
         throw "Docker CLI was not found. Install Docker Desktop with the WSL2 backend."
     }
 
+    $dockerCommand = Join-Path $dockerDirectory "docker.exe"
     $env:Path = "$dockerDirectory;$env:Path"
+    return $dockerCommand
 }
 
-Import-DockerEnvironment
+$script:QuantDockerCommand = Import-DockerEnvironment

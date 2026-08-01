@@ -1,0 +1,1 @@
+{"schema":"trading-status/1.0","primary_key":["instrument_id","trade_date"],"fields":{"instrument_id":"uuid-string","trade_date":"date32","status":"enum[trading,suspended,unknown]","source":"utf8","ingested_at_utc":"timestamp[us,UTC]"}}

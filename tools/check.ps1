@@ -20,11 +20,13 @@ function Assert-NativeSuccess([string]$Step) {
 Push-Location $repoRoot
 try {
     if (-not $SkipPython) {
-        uv run ruff check python
+        uv run ruff check python database/migrations tools/smoke_metadata.py
         Assert-NativeSuccess "Ruff"
         uv run mypy
         Assert-NativeSuccess "mypy"
-        uv run pytest --cov=quant --cov-report=term-missing
+        $pytestTempRoot = Join-Path $repoRoot ".tools\pytest-temp"
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $pytestTempRoot) | Out-Null
+        uv run pytest --basetemp $pytestTempRoot --cov=quant --cov-report=term-missing
         Assert-NativeSuccess "pytest"
     }
 
@@ -55,7 +57,7 @@ try {
 
     if (-not $SkipCompose) {
         . (Join-Path $PSScriptRoot "import-docker-environment.ps1")
-        docker compose --env-file .env.example -f deploy/compose/compose.yml config --quiet
+        & $QuantDockerCommand compose --env-file .env.example -f deploy/compose/compose.yml config --quiet
         Assert-NativeSuccess "Docker Compose validation"
     }
 }

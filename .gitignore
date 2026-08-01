@@ -7,13 +7,13 @@
 secrets/
 
 # Generated data and experiment artifacts
-data/
-data-lake/
-artifacts/
-experiments/
-mlruns/
-staging/
-quarantine/
+/data/
+/data-lake/
+/artifacts/
+/experiments/
+/mlruns/
+/staging/
+/quarantine/
 *.parquet
 *.duckdb
 *.duckdb.wal

@@ -1,0 +1,1 @@
+{"schema":"trade-calendar/1.0","primary_key":["exchange","trade_date"],"fields":{"exchange":"enum[SSE,SZSE,BSE]","trade_date":"date32","is_open":"bool","source":"utf8","ingested_at_utc":"timestamp[us,UTC]"}}

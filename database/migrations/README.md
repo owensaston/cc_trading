@@ -1,6 +1,8 @@
 # Database migrations
 
-Milestone 1 only provisions PostgreSQL and the non-superuser application role. Versioned application tables and a migration tool are introduced with the first persistent domain model.
+Milestone 2 introduces Alembic and the first persistent data-domain model. Apply it with
+`uv run quant-db upgrade` after PostgreSQL is healthy; inspect the active revision with
+`uv run quant-db current`.
 
 Migration rules:
 

@@ -1,0 +1,1 @@
+{"schema":"instruments/1.0","primary_key":["instrument_id"],"fields":{"instrument_id":"uuid-string","exchange":"enum[SSE,SZSE,BSE]","local_code":"utf8","name":"utf8","asset_type":"enum[equity,etf]","listed_date":"date32?","delisted_date":"date32?","is_st":"bool","source":"utf8","ingested_at_utc":"timestamp[us,UTC]"}}

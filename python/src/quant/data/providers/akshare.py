@@ -1,0 +1,375 @@
+"""AKShare adapter with explicit capability and source-unit metadata."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib
+import json
+import time
+from collections.abc import Callable, Sequence
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any, Literal, TypeVar
+
+from tenacity import Retrying, retry_if_exception_type, stop_after_attempt, wait_exponential
+
+from quant.data.models import (
+    AdjustmentFactorRecord,
+    AssetType,
+    Capability,
+    DailyBarSourceRecord,
+    DataBatch,
+    DatasetName,
+    Exchange,
+    InstrumentRecord,
+    InstrumentRef,
+    ProviderCapabilities,
+    ProviderError,
+    ProviderErrorCode,
+    TradeCalendarRecord,
+)
+
+ResultT = TypeVar("ResultT")
+
+
+class _RetryableProviderFailure(RuntimeError):
+    pass
+
+
+class AkshareProvider:
+    """Blocking AKShare implementation intended for a dedicated worker process."""
+
+    def __init__(
+        self,
+        client: Any | None = None,
+        *,
+        max_retries: int = 3,
+        rate_limit_seconds: float = 0.25,
+        factor_rate_limit_seconds: float = 1.0,
+    ) -> None:
+        self._client = client
+        self._max_retries = max_retries
+        self._rate_limit_seconds = rate_limit_seconds
+        self._factor_rate_limit_seconds = factor_rate_limit_seconds
+        self._calendar_max_date: date | None = None
+
+    @property
+    def provider_id(self) -> str:
+        return "akshare"
+
+    @property
+    def client(self) -> Any:
+        if self._client is None:
+            self._client = importlib.import_module("akshare")
+        return self._client
+
+    def capabilities(self) -> ProviderCapabilities:
+        exchanges = (Exchange.SSE, Exchange.SZSE, Exchange.BSE)
+        return ProviderCapabilities(
+            provider_id=self.provider_id,
+            capabilities=(
+                Capability(
+                    dataset=DatasetName.INSTRUMENTS,
+                    supported=True,
+                    exchanges=exchanges,
+                    asset_types=(AssetType.EQUITY,),
+                    limitation="Historical delisted-security coverage is incomplete.",
+                ),
+                Capability(
+                    dataset=DatasetName.TRADE_CALENDAR,
+                    supported=True,
+                    exchanges=exchanges,
+                    max_date=self._calendar_max_date,
+                    limitation="Coverage is the maximum date actually returned by AKShare.",
+                ),
+                Capability(
+                    dataset=DatasetName.DAILY_BARS,
+                    supported=True,
+                    exchanges=exchanges,
+                    asset_types=(AssetType.EQUITY, AssetType.ETF),
+                ),
+                Capability(
+                    dataset=DatasetName.ADJUSTMENT_FACTORS,
+                    supported=True,
+                    exchanges=(Exchange.SSE, Exchange.SZSE),
+                    asset_types=(AssetType.EQUITY,),
+                    limitation="Rate limited and not claimed as full-market complete.",
+                ),
+                Capability(dataset=DatasetName.TRADING_STATUS, supported=False),
+                Capability(dataset=DatasetName.PRICE_LIMITS, supported=False),
+            ),
+        )
+
+    def _call(self, function: Callable[..., ResultT], /, **kwargs: str) -> ResultT:
+        retryer = Retrying(
+            stop=stop_after_attempt(self._max_retries + 1),
+            wait=wait_exponential(multiplier=0.25, min=0.25, max=4),
+            retry=retry_if_exception_type(_RetryableProviderFailure),
+            reraise=True,
+        )
+        try:
+            for attempt in retryer:
+                with attempt:
+                    try:
+                        return function(**kwargs)
+                    except (ConnectionError, TimeoutError, OSError) as error:
+                        raise _RetryableProviderFailure(str(error)) from error
+        except _RetryableProviderFailure as error:
+            raise ProviderError(
+                ProviderErrorCode.DEPENDENCY_UNAVAILABLE,
+                "AKShare dependency is temporarily unavailable.",
+                retryable=True,
+            ) from error
+        raise AssertionError("retry loop returned no result")
+
+    @staticmethod
+    def _rows(frame: Any) -> list[dict[str, Any]]:
+        try:
+            rows = frame.to_dict(orient="records")
+        except (AttributeError, TypeError) as error:
+            raise ProviderError(
+                ProviderErrorCode.INVALID_RESPONSE,
+                "AKShare returned an unsupported response object.",
+            ) from error
+        if not isinstance(rows, list):
+            raise ProviderError(
+                ProviderErrorCode.INVALID_RESPONSE,
+                "AKShare response could not be converted to records.",
+            )
+        return rows
+
+    @staticmethod
+    def _fingerprint(rows: list[dict[str, Any]]) -> str:
+        columns = sorted({str(key) for row in rows for key in row})
+        descriptor = {
+            column: sorted(
+                {
+                    type(row[column]).__name__
+                    for row in rows
+                    if column in row and row[column] is not None
+                }
+            )
+            for column in columns
+        }
+        encoded = json.dumps(
+            descriptor, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode()
+        return hashlib.sha256(encoded).hexdigest()
+
+    @staticmethod
+    def _decimal(value: Any) -> Decimal:
+        return Decimal(str(value))
+
+    @staticmethod
+    def _date(value: Any) -> date:
+        if isinstance(value, datetime):
+            return value.date()
+        if isinstance(value, date):
+            return value
+        return date.fromisoformat(str(value).replace("/", "-")[:10])
+
+    @staticmethod
+    def _exchange_for_code(code: str) -> Exchange:
+        if code.startswith(("4", "8", "9")) and not code.startswith(("900",)):
+            return Exchange.BSE
+        if code.startswith(("5", "6", "9")):
+            return Exchange.SSE
+        return Exchange.SZSE
+
+    def get_instruments(self, as_of_date: date | None = None) -> DataBatch[InstrumentRecord]:
+        del as_of_date
+        frame = self._call(self.client.stock_info_a_code_name)
+        rows = self._rows(frame)
+        required = {"code", "name"}
+        if rows and not required.issubset(rows[0]):
+            raise ProviderError(
+                ProviderErrorCode.SCHEMA_CHANGED,
+                "AKShare instrument columns changed.",
+                details={"required": ",".join(sorted(required))},
+            )
+        records = tuple(
+            InstrumentRecord(
+                local_code=str(row["code"]).zfill(6),
+                name=str(row["name"]),
+                exchange=self._exchange_for_code(str(row["code"]).zfill(6)),
+                asset_type=AssetType.EQUITY,
+                is_st="ST" in str(row["name"]).upper(),
+            )
+            for row in rows
+        )
+        return DataBatch(
+            provider_id=self.provider_id,
+            dataset=DatasetName.INSTRUMENTS,
+            endpoint="stock_info_a_code_name",
+            source_schema_fingerprint=self._fingerprint(rows),
+            records=records,
+            warnings=("Historical delisted-security coverage remains unresolved.",),
+        )
+
+    def get_trade_calendar(
+        self, exchange: Exchange, start_date: date, end_date: date
+    ) -> DataBatch[TradeCalendarRecord]:
+        frame = self._call(self.client.tool_trade_date_hist_sina)
+        rows = self._rows(frame)
+        if rows and "trade_date" not in rows[0]:
+            raise ProviderError(
+                ProviderErrorCode.SCHEMA_CHANGED,
+                "AKShare calendar column changed.",
+            )
+        returned_dates = [self._date(row["trade_date"]) for row in rows]
+        self._calendar_max_date = max(returned_dates, default=None)
+        if self._calendar_max_date is None or end_date > self._calendar_max_date:
+            raise ProviderError(
+                ProviderErrorCode.UNSUPPORTED_COVERAGE,
+                "Requested calendar range exceeds dates actually returned by AKShare.",
+                details={
+                    "max_date": (
+                        self._calendar_max_date.isoformat()
+                        if self._calendar_max_date is not None
+                        else "none"
+                    )
+                },
+            )
+        records = tuple(
+            TradeCalendarRecord(exchange=exchange, trade_date=value)
+            for value in returned_dates
+            if start_date <= value <= end_date
+        )
+        return DataBatch(
+            provider_id=self.provider_id,
+            dataset=DatasetName.TRADE_CALENDAR,
+            endpoint="tool_trade_date_hist_sina",
+            request_parameters={
+                "exchange": exchange.value,
+                "start_date": start_date.isoformat(),
+                "end_date": end_date.isoformat(),
+            },
+            source_schema_fingerprint=self._fingerprint(rows),
+            records=records,
+        )
+
+    def get_daily_bars(
+        self,
+        instruments: Sequence[InstrumentRef],
+        start_date: date,
+        end_date: date,
+    ) -> DataBatch[DailyBarSourceRecord]:
+        all_rows: list[dict[str, Any]] = []
+        records: list[DailyBarSourceRecord] = []
+        for instrument in instruments:
+            time.sleep(self._rate_limit_seconds)
+            kwargs = {
+                "symbol": instrument.local_code,
+                "start_date": start_date.strftime("%Y%m%d"),
+                "end_date": end_date.strftime("%Y%m%d"),
+                "adjust": "",
+            }
+            if instrument.asset_type == AssetType.ETF:
+                frame = self._call(self.client.fund_etf_hist_em, period="daily", **kwargs)
+                endpoint = "fund_etf_hist_em"
+            else:
+                frame = self._call(self.client.stock_zh_a_hist, period="daily", **kwargs)
+                endpoint = "stock_zh_a_hist"
+            rows = self._rows(frame)
+            required = {"日期", "开盘", "最高", "最低", "收盘", "成交量", "成交额"}
+            if rows and not required.issubset(rows[0]):
+                raise ProviderError(
+                    ProviderErrorCode.SCHEMA_CHANGED,
+                    f"AKShare {endpoint} columns changed.",
+                    details={"instrument": instrument.local_code},
+                )
+            for row in rows:
+                change = row.get("涨跌额")
+                close = self._decimal(row["收盘"])
+                records.append(
+                    DailyBarSourceRecord(
+                        local_code=instrument.local_code,
+                        exchange=instrument.exchange,
+                        asset_type=instrument.asset_type,
+                        trade_date=self._date(row["日期"]),
+                        open=self._decimal(row["开盘"]),
+                        high=self._decimal(row["最高"]),
+                        low=self._decimal(row["最低"]),
+                        close=close,
+                        prev_close=(close - self._decimal(change) if change is not None else None),
+                        volume=self._decimal(row["成交量"]),
+                        turnover=self._decimal(row["成交额"]),
+                        volume_unit="lots",
+                    )
+                )
+            all_rows.extend(rows)
+        return DataBatch(
+            provider_id=self.provider_id,
+            dataset=DatasetName.DAILY_BARS,
+            endpoint="stock_zh_a_hist|fund_etf_hist_em",
+            request_parameters={
+                "start_date": start_date.isoformat(),
+                "end_date": end_date.isoformat(),
+                "instruments": ",".join(item.local_code for item in instruments),
+                "volume_conversion": "lots*100=shares",
+            },
+            source_schema_fingerprint=self._fingerprint(all_rows),
+            records=tuple(records),
+        )
+
+    def get_adjustment_factors(
+        self,
+        instruments: Sequence[InstrumentRef],
+        start_date: date,
+        end_date: date,
+        *,
+        factor_type: Literal["qfq", "hfq"] = "qfq",
+    ) -> DataBatch[AdjustmentFactorRecord]:
+        if factor_type not in {"qfq", "hfq"}:
+            raise ValueError("factor_type must be qfq or hfq")
+        all_rows: list[dict[str, Any]] = []
+        records: list[AdjustmentFactorRecord] = []
+        for instrument in instruments:
+            if instrument.asset_type != AssetType.EQUITY:
+                raise ProviderError(
+                    ProviderErrorCode.UNSUPPORTED_CAPABILITY,
+                    "AKShare factor endpoint is not enabled for ETFs.",
+                )
+            time.sleep(self._factor_rate_limit_seconds)
+            symbol_prefix = "sh" if instrument.exchange == Exchange.SSE else "sz"
+            frame = self._call(
+                self.client.stock_zh_a_daily,
+                symbol=f"{symbol_prefix}{instrument.local_code}",
+                start_date=start_date.strftime("%Y%m%d"),
+                end_date=end_date.strftime("%Y%m%d"),
+                adjust=f"{factor_type}-factor",
+            )
+            rows = self._rows(frame)
+            factor_column = f"{factor_type}_factor"
+            if rows and not {"date", factor_column}.issubset(rows[0]):
+                raise ProviderError(
+                    ProviderErrorCode.SCHEMA_CHANGED,
+                    "AKShare adjustment-factor columns changed.",
+                )
+            for row in rows:
+                source_factor = self._decimal(row[factor_column])
+                canonical_multiplier = (
+                    Decimal(1) / source_factor if factor_type == "qfq" else source_factor
+                )
+                records.append(
+                    AdjustmentFactorRecord(
+                        local_code=instrument.local_code,
+                        exchange=instrument.exchange,
+                        effective_date=self._date(row["date"]),
+                        factor=canonical_multiplier,
+                        factor_type=factor_type,
+                    )
+                )
+            all_rows.extend(rows)
+        return DataBatch(
+            provider_id=self.provider_id,
+            dataset=DatasetName.ADJUSTMENT_FACTORS,
+            endpoint="stock_zh_a_daily",
+            request_parameters={"factor_type": factor_type},
+            source_schema_fingerprint=self._fingerprint(all_rows),
+            records=tuple(records),
+            warnings=(
+                "Full-market adjustment-factor completeness is not claimed.",
+                "Factors are normalized to research_price = real_price * factor.",
+            ),
+        )

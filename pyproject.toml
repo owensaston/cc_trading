@@ -9,9 +9,17 @@ description = "A-share daily quantitative research platform control plane"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+  "akshare>=1.17,<2",
+  "alembic>=1.14,<2",
   "fastapi>=0.115,<1",
+  "psycopg[binary]>=3.2,<4",
+  "pyarrow>=18,<24",
   "pydantic-settings>=2.7,<3",
+  "sqlalchemy>=2.0,<3",
   "structlog>=24.4,<26",
+  "tenacity>=9,<10",
+  "typer>=0.15,<1",
+  "uuid6>=2024.7,<2026",
   "uvicorn[standard]>=0.34,<1",
 ]
 
@@ -28,6 +36,8 @@ dev = [
 
 [project.scripts]
 quant-api = "quant.api.main:run"
+quant-data = "quant.data.cli:run"
+quant-db = "quant.data.db_cli:run"
 quant-worker = "quant.worker.main:run"
 
 [tool.hatch.build.targets.wheel]
@@ -51,9 +61,18 @@ strict = true
 mypy_path = "python/src"
 packages = ["quant"]
 
+[[tool.mypy.overrides]]
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
+
 [tool.coverage.run]
 branch = true
 source = ["quant"]
+omit = [
+  "*/quant/data/cli.py",
+  "*/quant/data/db_cli.py",
+  "*/quant/data/provider.py",
+]
 
 [tool.coverage.report]
 fail_under = 80

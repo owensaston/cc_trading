@@ -1,0 +1,1 @@
+{"schema":"quality-report/1.0","required":["result","findings","row_count","content_fingerprint"],"severity":["warning","error","fatal"]}

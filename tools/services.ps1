@@ -22,10 +22,10 @@ if ($IncludeMlflow) {
 }
 
 switch ($Action) {
-    "up" { & docker @common up -d --wait }
-    "down" { & docker @common down }
-    "status" { & docker @common ps }
-    "logs" { & docker @common logs --tail 200 }
+    "up" { & $QuantDockerCommand @common up -d --wait }
+    "down" { & $QuantDockerCommand @common down }
+    "status" { & $QuantDockerCommand @common ps }
+    "logs" { & $QuantDockerCommand @common logs --tail 200 }
 }
 
 if ($LASTEXITCODE -ne 0) {

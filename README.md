@@ -2,7 +2,7 @@
 
 本仓库用于建设一套个人使用、可长期维护、结果可追溯，并为未来实盘接入预留边界的 A 股日频量化研究与模拟交易系统。
 
-当前状态：**里程碑 1——开发环境和项目骨架已建立**。仓库包含可构建、可测试的 C++/Python/Web 空骨架与本地基础服务配置，尚未包含量化业务实现。
+当前状态：**里程碑 2——数据基础设施已建立**。仓库已具备 Provider 契约、AKShare 接入、版本化 Arrow/Parquet Schema、质量门禁、不可变 Manifest、PostgreSQL 元数据迁移和可选 NAS 校验归档；尚未包含回测与交易业务实现。
 
 ## 系统架构与建设进度
 
@@ -24,6 +24,7 @@
 ## 开发入口
 
 - [里程碑 1 环境、命令与验收](docs/development/milestone-1.md)
+- [里程碑 2 数据基础设施、命令与验收](docs/development/milestone-2.md)
 - [常见问题排查](docs/development/troubleshooting.md)
 
 首次安装项目依赖并执行完整检查：

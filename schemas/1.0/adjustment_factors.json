@@ -1,0 +1,1 @@
+{"schema":"adjustment-factors/1.0","primary_key":["instrument_id","effective_date"],"fields":{"instrument_id":"uuid-string","exchange":"enum[SSE,SZSE,BSE]","effective_date":"date32","factor":"decimal(24,10)","factor_type":"enum[qfq,hfq]","source":"utf8","ingested_at_utc":"timestamp[us,UTC]"}}

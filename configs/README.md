@@ -7,6 +7,11 @@ Runtime configuration is environment-driven and validated by `quant.config.Setti
 3. Keep `.env`, tokens, NAS credentials and machine-specific paths out of Git.
 4. Use `QUANT_`-prefixed variables for application settings; Compose bootstrap variables are documented in `.env.example`.
 
+Milestone 2 adds local/NAS data roots, provider timeout/retry/rate limits, Parquet target
+size, quality coverage thresholds and staging retention. `QUANT_TUSHARE_TOKEN` is
+optional and must exist only in the untracked `.env`; an absent token disables the
+Tushare adapter without failing application startup.
+
 PostgreSQL defaults to host port `15432` because Windows/Hyper-V may reserve the standard `5432` range. Containers still listen on PostgreSQL's standard internal port. Both host ports remain configurable.
 
 C++ domain code does not read environment variables directly. The Python application layer validates configuration and later passes a versioned request to C++.
