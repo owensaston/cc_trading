@@ -107,36 +107,27 @@ class Strategy(Protocol):
 
 ## 5. BacktestResult 与实验产物
 
+引擎返回的实际形状（`quant.backtest.BacktestResult`）：
+
 ```json
 {
-  "result_schema_version": "1.0",
-  "task_id": "immutable-id",
   "experiment_id": "immutable-id",
-  "status": "completed",
-  "reproducibility": {
-    "git_sha": "...",
-    "code_sha256": "...",
-    "data_snapshot_id": "immutable-id",
-    "environment_lock_sha256": "...",
-    "random_seed": 0
-  },
+  "deterministic_result_hash": "64-hex",
   "metrics": {
     "total_return": "0.000000",
     "annualized_return": "0.000000",
     "max_drawdown": "0.000000"
   },
-  "artifacts": [
-    {
-      "kind": "orders",
-      "relative_path": "orders.parquet",
-      "sha256": "...",
-      "row_count": 0
-    }
-  ],
-  "warnings": [],
-  "completed_at_utc": "RFC-3339 timestamp"
+  "artifact_directory": "artifacts/experiments/<id>"
 }
 ```
+
+复现信息（git SHA、生产者代码哈希、环境锁哈希、引擎版本）不在此载荷中：Worker 封存时
+写入 PostgreSQL `experiments` 列，`engine_version` 同时记录于原生 manifest；
+重放与归档记录分别存于 `experiment_replays`、`experiment_archive_attempts`。
+`deterministic_result_hash` 由引擎对
+`request + data_snapshot_id + 规则版本 + results.json` 计算，与实验目录的
+`manifest.json` 中记录值一致。
 
 实验目录最低包含以下控制文件和 ZSTD Parquet 明细；Manifest 记录每个文件的 SHA-256，Parquet 文件同时记录并校验行数：
 
@@ -144,10 +135,7 @@ class Strategy(Protocol):
 experiment_id=<id>/
 ├── manifest.json
 ├── request.json
-├── strategy/
-├── environment/
 ├── metrics.json
-├── equity_curve.parquet
 ├── daily_assets.parquet
 ├── target_portfolios.parquet
 ├── positions.parquet
@@ -159,6 +147,11 @@ experiment_id=<id>/
 ├── logs.jsonl
 └── error.json                 # 仅失败时
 ```
+
+复现信息（引擎版本、git SHA、生产者代码哈希、环境锁哈希）由 Worker 在封存时写入
+PostgreSQL `experiments` 列，并记录于原生 manifest（`engine_version`）；重放记录、
+归档尝试分别存于 `experiment_replays` 与 `experiment_archive_attempts`。请求快照
+（策略、数据快照、规则版本与随机种子）固化于 `request.json`。
 
 指标值来自封存的明细；Web 不能重新解释订单或自行计算不同口径的核心绩效。
 
@@ -225,11 +218,19 @@ public:
 | `GET /api/v1/experiments` | 分页筛选实验索引 |
 | `GET /api/v1/experiments/{experiment_id}` | 返回实验摘要、复现信息和产物目录 |
 | `GET /api/v1/experiments/{experiment_id}/artifacts/{kind}` | 受控分页/流式读取产物，不暴露任意文件路径 |
+| `POST /api/v1/experiments/{experiment_id}/replay` | 以幂等键提交重放任务，重放时复算并比对确定性哈希 |
+| `GET /api/v1/experiments/{experiment_id}/replays` | 列出该实验全部重放记录（含 `hash_matched`） |
+| `POST /api/v1/experiments/{experiment_id}/archive` | 以幂等键提交归档任务，复制并逐文件复验 SHA-256 到 NAS |
+| `GET /api/v1/experiments/{experiment_id}/archive-attempts` | 列出归档尝试；实验详情返回最近一次 |
+| `GET /api/v1/experiments/compare?ids=a,b` | 2–6 个实验按共同交易日对齐净值曲线与指标 |
+| `GET /api/v1/data/snapshots/{snapshot_id}/bars` | 快照范围的日 K：OHLC、成交量、停牌/涨跌停状态、实际/前复权/后复权 |
+| `GET /api/v1/data/snapshots/{snapshot_id}/instruments?with_bars=` | 快照证券清单；`with_bars=true` 只返回快照内有日 K 的证券（`scope: with_bars`） |
 | `GET /api/v1/data/versions` | 查询数据版本、覆盖范围和质量状态 |
 | `POST /api/v1/data/tasks` | 创建采集/校验/发布任务 |
 | `GET /api/v1/system/health` | API、Worker、数据库、Redis、存储和交易开关状态 |
 
 Web 接口不接受客户端传入任意绝对路径。策略代码和数据引用必须先注册为系统资源 ID。
+行情 API 只接受快照 ID + 证券 ID + 日期窗口；超出快照覆盖范围、未发布快照、不存在的证券或不可用的复权策略返回结构化错误，绝不返回未经验证的行情。
 
 ## 8. 任务状态与幂等
 

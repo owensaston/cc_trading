@@ -279,7 +279,7 @@ quant/
 │   ├── apps/cli/              # quant-core CLI
 │   └── tests/
 ├── python/
-│   ├── src/quant/             # data、research、api、worker、experiments
+│   ├── src/quant/             # api、backtest、control、data、worker、auth
 │   └── tests/
 ├── web/                       # Vue 3 工作台
 ├── schemas/                   # Arrow/Parquet、JSON Schema 和版本说明
@@ -302,4 +302,4 @@ quant/
 └── README.md
 ```
 
-依赖方向保持为“适配层 → 应用层 → 领域层”。`cpp/src` 不反向依赖 Python/Web；`python/src/quant/research` 不依赖具体 Provider；运行生成的 `data`、`artifacts`、`logs` 和本地配置不进入 Git。
+依赖方向保持为“适配层 → 应用层 → 领域层”。`cpp/src` 不反向依赖 Python/Web；`python/src/quant/data` 的具体 Provider 只由采集入口（`data/cli.py`、Worker）引用；运行生成的 `data`、`artifacts`、`logs` 和本地配置不进入 Git。
