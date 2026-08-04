@@ -121,6 +121,7 @@ def smoke_akshare() -> None:
     provider = AkshareProvider(
         max_retries=settings.provider_max_retries,
         rate_limit_seconds=settings.provider_rate_limit_seconds,
+        socket_timeout_seconds=settings.provider_timeout_seconds,
     )
     refs = [
         _parse_instrument("600000.SSE:equity"),
@@ -184,6 +185,7 @@ def ingest(
         max_retries=settings.provider_max_retries,
         rate_limit_seconds=settings.provider_rate_limit_seconds,
         factor_rate_limit_seconds=settings.factor_rate_limit_seconds,
+        socket_timeout_seconds=settings.provider_timeout_seconds,
     )
     service = DataIngestionService(
         repository,

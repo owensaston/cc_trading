@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import multiprocessing
+import time
 from collections.abc import Callable
 from queue import Empty
 from typing import Any, cast
@@ -35,7 +36,12 @@ def _worker(
 def run_with_hard_timeout[ResultT](
     target: Callable[..., ResultT], timeout_seconds: float, *args: Any, **kwargs: Any
 ) -> ResultT:
-    """Run one provider call in a spawned process and terminate it on deadline."""
+    """Run one provider call in a spawned process and terminate it on deadline.
+
+    The parent drains the result pipe while the child runs: Windows anonymous
+    pipes buffer only a few KiB, so a child blocked writing a larger result
+    while the parent is waiting in join() would deadlock until the deadline.
+    """
 
     context = multiprocessing.get_context("spawn")
     queue = context.Queue(maxsize=1)
@@ -43,25 +49,34 @@ def run_with_hard_timeout[ResultT](
         target=_worker, args=(queue, target, args, kwargs), daemon=True
     )
     process.start()
-    process.join(timeout_seconds)
+    deadline = time.monotonic() + timeout_seconds
+    message: Any = None
+    while process.is_alive():
+        try:
+            message = queue.get(timeout=0.2)
+            break
+        except Empty:
+            if time.monotonic() >= deadline:
+                process.terminate()
+                process.join(5)
+                raise ProviderError(
+                    ProviderErrorCode.DEPENDENCY_UNAVAILABLE,
+                    "Provider call exceeded the configured hard timeout.",
+                    retryable=True,
+                    details={"timeout_seconds": str(timeout_seconds)},
+                ) from None
     if process.is_alive():
-        process.terminate()
         process.join(5)
-        raise ProviderError(
-            ProviderErrorCode.DEPENDENCY_UNAVAILABLE,
-            "Provider call exceeded the configured hard timeout.",
-            retryable=True,
-            details={"timeout_seconds": str(timeout_seconds)},
-        )
-    try:
-        message = queue.get(timeout=1)
-    except Empty as error:
-        raise ProviderError(
-            ProviderErrorCode.DEPENDENCY_UNAVAILABLE,
-            "Provider subprocess exited without a result.",
-            retryable=True,
-            details={"exit_code": str(process.exitcode)},
-        ) from error
+    if message is None:
+        try:
+            message = queue.get(timeout=1)
+        except Empty as error:
+            raise ProviderError(
+                ProviderErrorCode.DEPENDENCY_UNAVAILABLE,
+                "Provider subprocess exited without a result.",
+                retryable=True,
+                details={"exit_code": str(process.exitcode)},
+            ) from error
     if message[0] == "ok":
         return cast(ResultT, message[1])
     if message[0] == "provider_error":

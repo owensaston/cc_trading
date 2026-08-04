@@ -161,6 +161,26 @@ TEST_CASE("matcher is conservative for status limits and previous-day liquidity"
     );
 }
 
+TEST_CASE("matcher trades without price limits when snapshot lacks them") {
+    DailyMatcher matcher;
+    Order order{
+        "o1", "510300", Side::buy, 1000, 0, 0, OrderStatus::pending, std::nullopt
+    };
+    MarketBar bar{
+        "510300", 20240103, AssetType::etf, Price::parse("3.5000"),
+        Price::parse("3.6000"), Price::parse("3.4000"), Price::parse("3.5500"),
+        Price::parse("3.5500"), 10'000, TradingStatus::trading, std::nullopt, std::nullopt
+    };
+    auto previous = bar;
+    previous.trade_date = 20240102;
+    previous.volume = 2'000;
+    REQUIRE(matcher.executable_quantity(order, bar, previous, Rate::parse("0.1000000000"))
+            == 200);
+    bar.status = TradingStatus::suspended;
+    REQUIRE(matcher.executable_quantity(order, bar, previous, Rate::parse("1.0000000000"))
+            == 0);
+}
+
 TEST_CASE("strategy context blocks future access and SMA requires strict crossover") {
     StrategyContext context;
     context.current_date = 20240131;

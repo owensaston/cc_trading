@@ -129,10 +129,14 @@ def test_snapshot_rejects_missing_member_and_detects_tampering(tmp_path) -> None
     repository, versions = _publish_required(tmp_path)
     service = DataSnapshotService(tmp_path, repository)
     incomplete = dict(versions)
-    incomplete.pop(DatasetName.PRICE_LIMITS)
+    incomplete.pop(DatasetName.ADJUSTED_DAILY_BARS)
 
     with pytest.raises(ValueError, match="missing required datasets"):
         service.create(incomplete, start_date=TODAY, end_date=TODAY)
+
+    without_market_state = service.create(versions, start_date=TODAY, end_date=TODAY)
+    assert {item.dataset for item in without_market_state.members} == REQUIRED_SNAPSHOT_DATASETS
+    assert service.verify(without_market_state) == []
 
     snapshot = service.create(versions, start_date=TODAY, end_date=TODAY)
     member = snapshot.members[0]

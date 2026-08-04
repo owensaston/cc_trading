@@ -58,7 +58,7 @@ def test_real_worker_runs_controlled_strategy_and_builds_proxy_curve(tmp_path: P
         "max_participation_rate": request["max_participation_rate"],
         "risk_config": {}, "random_seed": 42,
     }
-    task, _ = repository.submit_task(owner, "native-worker-request", payload)
+    task, _ = repository.submit_task(owner, "backtest", "native-worker-request", payload)
     settings = Settings(environment="test", local_data_root=DATA_ROOT,
                         artifact_root=tmp_path / "artifacts")
 

@@ -5,9 +5,10 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import socket
 import time
 from collections.abc import Callable, Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal, TypeVar
 
@@ -38,6 +39,30 @@ class _RetryableProviderFailure(RuntimeError):
     pass
 
 
+def _patch_requests_timeout(timeout_seconds: float) -> None:
+    """Give every AKShare requests call a socket timeout.
+
+    AKShare's internals call requests without a timeout argument, so a hung
+    connection would block the retry loop forever. Patch once per process so
+    both fresh and pooled connections honor the configured deadline.
+    """
+
+    import requests
+
+    original = requests.Session.request
+    if getattr(original, "_quant_timeout_patched", False):
+        return
+
+    def request_with_timeout(
+        session: requests.Session, method: str, url: str, **kwargs: Any
+    ) -> requests.Response:
+        kwargs.setdefault("timeout", timeout_seconds)
+        return original(session, method, url, **kwargs)
+
+    request_with_timeout._quant_timeout_patched = True  # type: ignore[attr-defined]
+    requests.Session.request = request_with_timeout  # type: ignore[method-assign, assignment]
+
+
 class AkshareProvider:
     """Blocking AKShare implementation intended for a dedicated worker process."""
 
@@ -48,11 +73,13 @@ class AkshareProvider:
         max_retries: int = 3,
         rate_limit_seconds: float = 0.25,
         factor_rate_limit_seconds: float = 1.0,
+        socket_timeout_seconds: float = 15.0,
     ) -> None:
         self._client = client
         self._max_retries = max_retries
         self._rate_limit_seconds = rate_limit_seconds
         self._factor_rate_limit_seconds = factor_rate_limit_seconds
+        self._socket_timeout_seconds = socket_timeout_seconds
         self._calendar_max_date: date | None = None
 
     @property
@@ -63,6 +90,7 @@ class AkshareProvider:
     def client(self) -> Any:
         if self._client is None:
             self._client = importlib.import_module("akshare")
+            _patch_requests_timeout(self._socket_timeout_seconds)
         return self._client
 
     def capabilities(self) -> ProviderCapabilities:
@@ -89,6 +117,7 @@ class AkshareProvider:
                     supported=True,
                     exchanges=exchanges,
                     asset_types=(AssetType.EQUITY, AssetType.ETF),
+                    limitation="Sina source; volume is reported in shares.",
                 ),
                 Capability(
                     dataset=DatasetName.ADJUSTMENT_FACTORS,
@@ -113,6 +142,9 @@ class AkshareProvider:
             for attempt in retryer:
                 with attempt:
                     try:
+                        # AKShare's requests calls carry no explicit timeout; a hung
+                        # connection would otherwise block the retry loop forever.
+                        socket.setdefaulttimeout(self._socket_timeout_seconds)
                         return function(**kwargs)
                     except (ConnectionError, TimeoutError, OSError) as error:
                         raise _RetryableProviderFailure(str(error)) from error
@@ -288,55 +320,69 @@ class AkshareProvider:
         records: list[DailyBarSourceRecord] = []
         for instrument in instruments:
             time.sleep(self._rate_limit_seconds)
-            kwargs = {
-                "symbol": instrument.local_code,
-                "start_date": start_date.strftime("%Y%m%d"),
-                "end_date": end_date.strftime("%Y%m%d"),
-                "adjust": "",
-            }
+            symbol_prefix = {
+                Exchange.SSE: "sh",
+                Exchange.SZSE: "sz",
+                Exchange.BSE: "bj",
+            }[instrument.exchange]
             if instrument.asset_type == AssetType.ETF:
-                frame = self._call(self.client.fund_etf_hist_em, period="daily", **kwargs)
-                endpoint = "fund_etf_hist_em"
+                frame = self._call(
+                    self.client.fund_etf_hist_sina, symbol=f"{symbol_prefix}{instrument.local_code}"
+                )
+                endpoint = "fund_etf_hist_sina"
             else:
-                frame = self._call(self.client.stock_zh_a_hist, period="daily", **kwargs)
-                endpoint = "stock_zh_a_hist"
+                frame = self._call(
+                    self.client.stock_zh_a_daily,
+                    symbol=f"{symbol_prefix}{instrument.local_code}",
+                    start_date=(start_date - timedelta(days=15)).strftime("%Y%m%d"),
+                    end_date=end_date.strftime("%Y%m%d"),
+                    adjust="",
+                )
+                endpoint = "stock_zh_a_daily"
             rows = self._rows(frame)
-            required = {"日期", "开盘", "最高", "最低", "收盘", "成交量", "成交额"}
+            required = {"date", "open", "high", "low", "close", "volume"}
             if rows and not required.issubset(rows[0]):
                 raise ProviderError(
                     ProviderErrorCode.SCHEMA_CHANGED,
                     f"AKShare {endpoint} columns changed.",
                     details={"instrument": instrument.local_code},
                 )
-            for row in rows:
-                change = row.get("涨跌额")
-                close = self._decimal(row["收盘"])
-                records.append(
-                    DailyBarSourceRecord(
-                        local_code=instrument.local_code,
-                        exchange=instrument.exchange,
-                        asset_type=instrument.asset_type,
-                        trade_date=self._date(row["日期"]),
-                        open=self._decimal(row["开盘"]),
-                        high=self._decimal(row["最高"]),
-                        low=self._decimal(row["最低"]),
-                        close=close,
-                        prev_close=(close - self._decimal(change) if change is not None else None),
-                        volume=self._decimal(row["成交量"]),
-                        turnover=self._decimal(row["成交额"]),
-                        volume_unit="lots",
+            ordered = sorted(
+                (row for row in rows if self._date(row["date"]) <= end_date),
+                key=lambda row: self._date(row["date"]),
+            )
+            previous_close: Decimal | None = None
+            for row in ordered:
+                trade_date = self._date(row["date"])
+                close = self._decimal(row["close"])
+                if trade_date >= start_date:
+                    records.append(
+                        DailyBarSourceRecord(
+                            local_code=instrument.local_code,
+                            exchange=instrument.exchange,
+                            asset_type=instrument.asset_type,
+                            trade_date=trade_date,
+                            open=self._decimal(row["open"]),
+                            high=self._decimal(row["high"]),
+                            low=self._decimal(row["low"]),
+                            close=close,
+                            prev_close=previous_close,
+                            volume=self._decimal(row["volume"]),
+                            turnover=self._decimal(row.get("amount") or 0),
+                            volume_unit="shares",
+                        )
                     )
-                )
-            all_rows.extend(rows)
+                    all_rows.append(row)
+                previous_close = close
         return DataBatch(
             provider_id=self.provider_id,
             dataset=DatasetName.DAILY_BARS,
-            endpoint="stock_zh_a_hist|fund_etf_hist_em",
+            endpoint="stock_zh_a_daily|fund_etf_hist_sina",
             request_parameters={
                 "start_date": start_date.isoformat(),
                 "end_date": end_date.isoformat(),
                 "instruments": ",".join(item.local_code for item in instruments),
-                "volume_conversion": "lots*100=shares",
+                "volume_conversion": "shares-as-is",
             },
             source_schema_fingerprint=self._fingerprint(all_rows),
             records=tuple(records),
@@ -378,6 +424,12 @@ class AkshareProvider:
                     "AKShare adjustment-factor columns changed.",
                 )
             for row in rows:
+                effective_date = self._date(row["date"])
+                # Sina prepends a 1900-01-01 baseline-factor row to every
+                # response; it is not a trading-day factor and must not be
+                # published inside the requested window.
+                if effective_date < start_date or effective_date > end_date:
+                    continue
                 source_factor = self._decimal(row[factor_column])
                 canonical_multiplier = (
                     Decimal(1) / source_factor if factor_type == "qfq" else source_factor
@@ -386,7 +438,7 @@ class AkshareProvider:
                     AdjustmentFactorRecord(
                         local_code=instrument.local_code,
                         exchange=instrument.exchange,
-                        effective_date=self._date(row["date"]),
+                        effective_date=effective_date,
                         factor=canonical_multiplier,
                         factor_type=factor_type,
                     )

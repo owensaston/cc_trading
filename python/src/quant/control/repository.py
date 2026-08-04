@@ -40,6 +40,9 @@ class InMemoryControlRepository:
         self.events: list[dict[str, Any]] = []
         self.experiments: dict[str, dict[str, Any]] = {}
         self.artifacts: list[dict[str, Any]] = []
+        self.replays: list[dict[str, Any]] = []
+        self.archive_attempts: list[dict[str, Any]] = []
+        self.snapshots: dict[str, dict[str, Any]] = {}
         self.worker_heartbeats: dict[str, dict[str, Any]] = {}
         self._event_id = 0
         self._lock = RLock()
@@ -116,8 +119,12 @@ class InMemoryControlRepository:
         self.strategies[strategy_id] = row
         return deepcopy(row)
 
-    def list_strategies(self, owner_id: str) -> list[dict[str, Any]]:
-        return [deepcopy(v) for v in self.strategies.values() if v["owner_id"] == owner_id]
+    def list_strategies(
+        self, owner_id: str, *, limit: int = 50, offset: int = 0
+    ) -> tuple[list[dict[str, Any]], int]:
+        rows = [deepcopy(v) for v in self.strategies.values() if v["owner_id"] == owner_id]
+        rows.sort(key=lambda item: item["updated_at_utc"], reverse=True)
+        return rows[offset:offset + limit], len(rows)
 
     def get_strategy(self, owner_id: str, strategy_id: str) -> dict[str, Any] | None:
         row = self.strategies.get(strategy_id)
@@ -168,12 +175,12 @@ class InMemoryControlRepository:
         return deepcopy(row) if strategy["owner_id"] == owner_id else None
 
     def submit_task(
-        self, owner_id: str, idempotency_key: str, payload: dict[str, Any]
+        self, owner_id: str, task_type: str, idempotency_key: str, payload: dict[str, Any]
     ) -> tuple[dict[str, Any], bool]:
         digest = canonical_hash(payload)
         existing = next((
             v for v in self.tasks.values()
-            if v["owner_id"] == owner_id and v["task_type"] == "backtest"
+            if v["owner_id"] == owner_id and v["task_type"] == task_type
             and v["idempotency_key"] == idempotency_key
         ), None)
         if existing:
@@ -183,7 +190,7 @@ class InMemoryControlRepository:
         now = utcnow()
         task_id = str(uuid7())
         row = {
-            "task_id": task_id, "owner_id": owner_id, "task_type": "backtest",
+            "task_id": task_id, "owner_id": owner_id, "task_type": task_type,
             "idempotency_key": idempotency_key, "payload_sha256": digest,
             "request_payload": deepcopy(payload), "status": "queued", "phase": "queued",
             "progress": 0, "cancel_requested": False, "lease_owner": None,
@@ -212,11 +219,12 @@ class InMemoryControlRepository:
         row = self.tasks.get(task_id)
         return deepcopy(row) if row and row["owner_id"] == owner_id else None
 
-    def list_tasks(self, owner_id: str) -> list[dict[str, Any]]:
-        return sorted(
-            [deepcopy(v) for v in self.tasks.values() if v["owner_id"] == owner_id],
-            key=lambda item: item["created_at_utc"], reverse=True,
-        )
+    def list_tasks(
+        self, owner_id: str, *, limit: int = 50, offset: int = 0
+    ) -> tuple[list[dict[str, Any]], int]:
+        rows = [deepcopy(v) for v in self.tasks.values() if v["owner_id"] == owner_id]
+        rows.sort(key=lambda item: item["created_at_utc"], reverse=True)
+        return rows[offset:offset + limit], len(rows)
 
     def cancel_task(self, owner_id: str, task_id: str) -> dict[str, Any] | None:
         row = self.tasks.get(task_id)
@@ -299,7 +307,9 @@ class InMemoryControlRepository:
         self, task_id: str, strategy_version_id: str, data_snapshot_id: str,
         benchmark_id: str, result: dict[str, Any], relative_path: str,
         presentation_manifest: dict[str, Any], artifacts: list[dict[str, Any]],
+        provenance: dict[str, str] | None = None,
     ) -> dict[str, Any]:
+        provenance = provenance or {}
         row = {
             "experiment_id": result["experiment_id"], "task_id": task_id,
             "strategy_version_id": strategy_version_id, "data_snapshot_id": data_snapshot_id,
@@ -307,6 +317,10 @@ class InMemoryControlRepository:
             "deterministic_result_hash": result["deterministic_result_hash"],
             "metrics": deepcopy(result["metrics"]), "artifact_relative_path": relative_path,
             "presentation_manifest": deepcopy(presentation_manifest), "status": "completed",
+            "engine_version": provenance.get("engine_version", "unknown"),
+            "producer_git_sha": provenance.get("producer_git_sha", "unknown"),
+            "producer_code_hash": provenance.get("producer_code_hash", "unknown"),
+            "environment_lock_sha256": provenance.get("environment_lock_sha256", "unknown"),
             "created_at_utc": utcnow(),
         }
         self.experiments[row["experiment_id"]] = row
@@ -317,9 +331,18 @@ class InMemoryControlRepository:
                                                      "experiment_id": row["experiment_id"]})
         return deepcopy(row)
 
-    def list_experiments(self, owner_id: str) -> list[dict[str, Any]]:
+    def list_experiments(
+        self, owner_id: str, *, limit: int = 50, offset: int = 0,
+        data_snapshot_id: str | None = None, strategy_version_id: str | None = None,
+    ) -> tuple[list[dict[str, Any]], int]:
         task_ids = {v["task_id"] for v in self.tasks.values() if v["owner_id"] == owner_id}
-        return [deepcopy(v) for v in self.experiments.values() if v["task_id"] in task_ids]
+        rows = [deepcopy(v) for v in self.experiments.values() if v["task_id"] in task_ids]
+        if data_snapshot_id is not None:
+            rows = [v for v in rows if v["data_snapshot_id"] == data_snapshot_id]
+        if strategy_version_id is not None:
+            rows = [v for v in rows if v["strategy_version_id"] == strategy_version_id]
+        rows.sort(key=lambda item: item["created_at_utc"], reverse=True)
+        return rows[offset:offset + limit], len(rows)
 
     def get_experiment(self, owner_id: str, experiment_id: str) -> dict[str, Any] | None:
         row = self.experiments.get(experiment_id)
@@ -328,14 +351,60 @@ class InMemoryControlRepository:
         task = self.tasks[row["task_id"]]
         return deepcopy(row) if task["owner_id"] == owner_id else None
 
+    def record_experiment_replay(self, replay: dict[str, Any]) -> dict[str, Any]:
+        row = {
+            "replay_id": replay["replay_id"], "experiment_id": replay["experiment_id"],
+            "task_id": replay["task_id"], "engine_version": replay["engine_version"],
+            "producer_git_sha": replay["producer_git_sha"],
+            "producer_code_hash": replay["producer_code_hash"],
+            "expected_hash": replay["expected_hash"], "replay_hash": replay["replay_hash"],
+            "hash_matched": replay["hash_matched"], "ran_at_utc": replay["ran_at_utc"],
+            "details": deepcopy(replay.get("details", {})),
+        }
+        self.replays.append(row)
+        return deepcopy(row)
+
+    def list_experiment_replays(self, experiment_id: str) -> list[dict[str, Any]]:
+        return [
+            deepcopy(v) for v in self.replays
+            if v["experiment_id"] == experiment_id
+        ][::-1]
+
+    def record_archive_attempt(
+        self, experiment_id: str, target: str, status: str, details: dict[str, Any]
+    ) -> dict[str, Any]:
+        row = {
+            "archive_attempt_id": str(uuid7()), "experiment_id": experiment_id,
+            "target": target, "status": status, "details": deepcopy(details),
+            "created_at_utc": utcnow(),
+        }
+        self.archive_attempts.append(row)
+        return deepcopy(row)
+
+    def list_archive_attempts(self, experiment_id: str) -> list[dict[str, Any]]:
+        return [
+            deepcopy(v) for v in self.archive_attempts
+            if v["experiment_id"] == experiment_id
+        ][::-1]
+
+    def latest_archive_attempt(self, experiment_id: str) -> dict[str, Any] | None:
+        attempts = [v for v in self.archive_attempts if v["experiment_id"] == experiment_id]
+        if not attempts:
+            return None
+        return deepcopy(max(attempts, key=lambda item: item["created_at_utc"]))
+
+    def register_snapshot(self, row: dict[str, Any]) -> None:
+        self.snapshots[row["data_snapshot_id"]] = deepcopy(row)
+
     def list_versions(self) -> list[dict[str, Any]]:
         return []
 
     def list_snapshots(self) -> list[dict[str, Any]]:
-        return []
+        return [deepcopy(v) for v in self.snapshots.values()]
 
     def get_snapshot(self, snapshot_id: str) -> dict[str, Any] | None:
-        return None
+        row = self.snapshots.get(snapshot_id)
+        return deepcopy(row) if row else None
 
     def snapshot_instruments(self, snapshot_id: str) -> list[dict[str, Any]]:
         return []
@@ -436,12 +505,18 @@ class SqlControlRepository(InMemoryControlRepository):  # pragma: no cover
                 "description": description, "now": now}).mappings().one()
         return dict(row)
 
-    def list_strategies(self, owner_id: str) -> list[dict[str, Any]]:
+    def list_strategies(
+        self, owner_id: str, *, limit: int = 50, offset: int = 0
+    ) -> tuple[list[dict[str, Any]], int]:
         with self.engine.connect() as connection:
-            rows = connection.execute(text(
-                "SELECT * FROM strategies WHERE owner_id=:owner ORDER BY updated_at_utc DESC"
-            ), {"owner": owner_id}).mappings()
-            return [dict(row) for row in rows]
+            rows = [dict(row) for row in connection.execute(text(
+                "SELECT * FROM strategies WHERE owner_id=:owner ORDER BY updated_at_utc DESC "
+                "LIMIT :limit OFFSET :offset"
+            ), {"owner": owner_id, "limit": limit, "offset": offset}).mappings()]
+            total = connection.execute(text(
+                "SELECT COUNT(*) FROM strategies WHERE owner_id=:owner"
+            ), {"owner": owner_id}).scalar_one()
+        return rows, int(total)
 
     def get_strategy(self, owner_id: str, strategy_id: str) -> dict[str, Any] | None:
         with self.engine.connect() as connection:
@@ -497,12 +572,12 @@ class SqlControlRepository(InMemoryControlRepository):  # pragma: no cover
             ), {"id": version_id, "owner": owner_id}).mappings().one_or_none()
         return dict(row) if row else None
 
-    def submit_task(self, owner_id: str, idempotency_key: str, payload: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    def submit_task(self, owner_id: str, task_type: str, idempotency_key: str, payload: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         digest = canonical_hash(payload)
         with self.engine.begin() as connection:
             existing = connection.execute(text(
-                "SELECT * FROM tasks WHERE owner_id=:owner AND task_type='backtest' AND idempotency_key=:key"
-            ), {"owner": owner_id, "key": idempotency_key}).mappings().one_or_none()
+                "SELECT * FROM tasks WHERE owner_id=:owner AND task_type=:type AND idempotency_key=:key"
+            ), {"owner": owner_id, "type": task_type, "key": idempotency_key}).mappings().one_or_none()
             if existing:
                 if existing["payload_sha256"] != digest:
                     raise ValueError("IDEMPOTENCY_CONFLICT")
@@ -510,9 +585,9 @@ class SqlControlRepository(InMemoryControlRepository):  # pragma: no cover
             task_id, now = str(uuid7()), utcnow()
             row = connection.execute(text(
                 "INSERT INTO tasks(task_id,owner_id,task_type,idempotency_key,payload_sha256,request_payload,status,phase,"
-                "progress,cancel_requested,attempts,created_at_utc,updated_at_utc) VALUES(:id,:owner,'backtest',:key,:hash,"
+                "progress,cancel_requested,attempts,created_at_utc,updated_at_utc) VALUES(:id,:owner,:type,:key,:hash,"
                 "CAST(:payload AS json),'queued','queued',0,false,0,:now,:now) RETURNING *"
-            ), {"id": task_id, "owner": owner_id, "key": idempotency_key, "hash": digest,
+            ), {"id": task_id, "owner": owner_id, "type": task_type, "key": idempotency_key, "hash": digest,
                 "payload": json.dumps(payload), "now": now}).mappings().one()
             connection.execute(text(
                 "INSERT INTO task_events(task_id,event_type,payload,created_at_utc) "
@@ -543,11 +618,18 @@ class SqlControlRepository(InMemoryControlRepository):  # pragma: no cover
             ), {"owner": owner_id, "id": task_id}).mappings().one_or_none()
         return dict(row) if row else None
 
-    def list_tasks(self, owner_id: str) -> list[dict[str, Any]]:
+    def list_tasks(
+        self, owner_id: str, *, limit: int = 50, offset: int = 0
+    ) -> tuple[list[dict[str, Any]], int]:
         with self.engine.connect() as connection:
-            return [dict(row) for row in connection.execute(text(
-                "SELECT * FROM tasks WHERE owner_id=:owner ORDER BY created_at_utc DESC LIMIT 200"
-            ), {"owner": owner_id}).mappings()]
+            rows = [dict(row) for row in connection.execute(text(
+                "SELECT * FROM tasks WHERE owner_id=:owner ORDER BY created_at_utc DESC "
+                "LIMIT :limit OFFSET :offset"
+            ), {"owner": owner_id, "limit": limit, "offset": offset}).mappings()]
+            total = connection.execute(text(
+                "SELECT COUNT(*) FROM tasks WHERE owner_id=:owner"
+            ), {"owner": owner_id}).scalar_one()
+        return rows, int(total)
 
     def cancel_task(self, owner_id: str, task_id: str) -> dict[str, Any] | None:
         current = self.get_task(owner_id, task_id)
@@ -645,18 +727,36 @@ class SqlControlRepository(InMemoryControlRepository):  # pragma: no cover
     def snapshot_instruments(self, snapshot_id: str) -> list[dict[str, Any]]:
         with self.engine.connect() as connection:
             return [dict(row) for row in connection.execute(text(
-                "SELECT DISTINCT i.instrument_id,i.asset_type,i.name,ii.exchange,ii.local_code "
+                "SELECT DISTINCT i.instrument_id,i.asset_type,i.name,i.is_st,"
+                "ii.exchange,ii.local_code "
                 "FROM data_snapshot_members sm JOIN dataset_versions dv ON dv.data_version=sm.data_version "
                 "JOIN instruments i ON true LEFT JOIN instrument_identifiers ii ON ii.instrument_id=i.instrument_id "
                 "WHERE sm.data_snapshot_id=:id AND sm.dataset='instruments' ORDER BY ii.exchange,ii.local_code"
             ), {"id": snapshot_id}).mappings()]
 
-    def list_experiments(self, owner_id: str) -> list[dict[str, Any]]:
+    def list_experiments(
+        self, owner_id: str, *, limit: int = 50, offset: int = 0,
+        data_snapshot_id: str | None = None, strategy_version_id: str | None = None,
+    ) -> tuple[list[dict[str, Any]], int]:
+        filters = ["t.owner_id=:owner"]
+        params: dict[str, Any] = {"owner": owner_id, "limit": limit, "offset": offset}
+        if data_snapshot_id is not None:
+            filters.append("e.data_snapshot_id=:snapshot")
+            params["snapshot"] = data_snapshot_id
+        if strategy_version_id is not None:
+            filters.append("e.strategy_version_id=:version")
+            params["version"] = strategy_version_id
+        where = " AND ".join(filters)
         with self.engine.connect() as connection:
-            return [dict(row) for row in connection.execute(text(
-                "SELECT e.* FROM experiments e JOIN tasks t ON t.task_id=e.task_id "
-                "WHERE t.owner_id=:owner ORDER BY e.created_at_utc DESC"
-            ), {"owner": owner_id}).mappings()]
+            rows = [dict(row) for row in connection.execute(text(
+                f"SELECT e.* FROM experiments e JOIN tasks t ON t.task_id=e.task_id "
+                f"WHERE {where} ORDER BY e.created_at_utc DESC LIMIT :limit OFFSET :offset"
+            ), params).mappings()]
+            total = connection.execute(text(
+                f"SELECT COUNT(*) FROM experiments e JOIN tasks t ON t.task_id=e.task_id "
+                f"WHERE {where}"
+            ), {key: value for key, value in params.items() if key not in {"limit", "offset"}}).scalar_one()
+        return rows, int(total)
 
     def get_experiment(self, owner_id: str, experiment_id: str) -> dict[str, Any] | None:
         with self.engine.connect() as connection:
@@ -666,24 +766,89 @@ class SqlControlRepository(InMemoryControlRepository):  # pragma: no cover
             ), {"owner": owner_id, "id": experiment_id}).mappings().one_or_none()
         return dict(row) if row else None
 
+    def record_experiment_replay(self, replay: dict[str, Any]) -> dict[str, Any]:
+        with self.engine.begin() as connection:
+            row = connection.execute(text(
+                "INSERT INTO experiment_replays(replay_id,experiment_id,task_id,engine_version,"
+                "producer_git_sha,producer_code_hash,expected_hash,replay_hash,hash_matched,"
+                "ran_at_utc,details) VALUES(:replay,:experiment,:task,:engine,:git,:code,:expected,:hash,"
+                ":matched,:ran,CAST(:details AS json)) RETURNING *"
+            ), {"replay": replay["replay_id"], "experiment": replay["experiment_id"],
+                "task": replay["task_id"], "engine": replay["engine_version"],
+                "git": replay["producer_git_sha"], "code": replay["producer_code_hash"],
+                "expected": replay["expected_hash"], "hash": replay["replay_hash"],
+                "matched": replay["hash_matched"], "ran": replay["ran_at_utc"],
+                "details": json.dumps(replay.get("details", {}))}).mappings().one()
+        return dict(row)
+
+    def list_experiment_replays(self, experiment_id: str) -> list[dict[str, Any]]:
+        with self.engine.connect() as connection:
+            return [dict(row) for row in connection.execute(text(
+                "SELECT * FROM experiment_replays WHERE experiment_id=:id "
+                "ORDER BY ran_at_utc DESC"
+            ), {"id": experiment_id}).mappings()]
+
+    def record_archive_attempt(
+        self, experiment_id: str, target: str, status: str, details: dict[str, Any]
+    ) -> dict[str, Any]:
+        with self.engine.begin() as connection:
+            row = connection.execute(text(
+                "INSERT INTO experiment_archive_attempts(archive_attempt_id,experiment_id,target,"
+                "status,details,created_at_utc) VALUES(:aid,:id,:target,:status,CAST(:details AS json),:now) "
+                "RETURNING *"
+            ), {"aid": str(uuid7()), "id": experiment_id, "target": target, "status": status,
+                "details": json.dumps(details), "now": utcnow()}).mappings().one()
+        return dict(row)
+
+    def list_archive_attempts(self, experiment_id: str) -> list[dict[str, Any]]:
+        with self.engine.connect() as connection:
+            return [dict(row) for row in connection.execute(text(
+                "SELECT * FROM experiment_archive_attempts WHERE experiment_id=:id "
+                "ORDER BY created_at_utc DESC"
+            ), {"id": experiment_id}).mappings()]
+
+    def latest_archive_attempt(self, experiment_id: str) -> dict[str, Any] | None:
+        with self.engine.connect() as connection:
+            row = connection.execute(text(
+                "SELECT * FROM experiment_archive_attempts WHERE experiment_id=:id "
+                "ORDER BY created_at_utc DESC LIMIT 1"
+            ), {"id": experiment_id}).mappings().one_or_none()
+        return dict(row) if row else None
+
     def save_experiment(self, task_id: str, strategy_version_id: str, data_snapshot_id: str,
                         benchmark_id: str, result: dict[str, Any], relative_path: str,
-                        presentation_manifest: dict[str, Any], artifacts: list[dict[str, Any]]) -> dict[str, Any]:
+                        presentation_manifest: dict[str, Any], artifacts: list[dict[str, Any]],
+                        provenance: dict[str, str] | None = None) -> dict[str, Any]:
+        provenance = provenance or {}
         now = utcnow()
         with self.engine.begin() as connection:
             row = connection.execute(text(
                 "INSERT INTO experiments(experiment_id,task_id,strategy_version_id,data_snapshot_id,"
                 "benchmark_instrument_id,deterministic_result_hash,metrics,artifact_relative_path,"
-                "presentation_manifest,status,created_at_utc) VALUES(:id,:task,:strategy,:snapshot,:benchmark,:hash,"
-                "CAST(:metrics AS json),:path,CAST(:manifest AS json),'completed',:now) RETURNING *"
+                "presentation_manifest,status,engine_version,producer_git_sha,producer_code_hash,"
+                "environment_lock_sha256,created_at_utc) VALUES(:id,:task,:strategy,:snapshot,:benchmark,:hash,"
+                "CAST(:metrics AS json),:path,CAST(:manifest AS json),'completed',:engine,:git,:code,:lock,:now) "
+                "ON CONFLICT (experiment_id) DO NOTHING RETURNING *"
             ), {"id": result["experiment_id"], "task": task_id, "strategy": strategy_version_id,
                 "snapshot": data_snapshot_id, "benchmark": benchmark_id,
                 "hash": result["deterministic_result_hash"], "metrics": json.dumps(result["metrics"]),
-                "path": relative_path, "manifest": json.dumps(presentation_manifest), "now": now}).mappings().one()
+                "path": relative_path, "manifest": json.dumps(presentation_manifest),
+                "engine": provenance.get("engine_version", "unknown"),
+                "git": provenance.get("producer_git_sha", "unknown"),
+                "code": provenance.get("producer_code_hash", "unknown"),
+                "lock": provenance.get("environment_lock_sha256", "unknown"), "now": now}).mappings().one_or_none()
+            if row is None:
+                existing = connection.execute(text(
+                    "SELECT * FROM experiments WHERE experiment_id=:id"
+                ), {"id": result["experiment_id"]}).mappings().one()
+                if existing["deterministic_result_hash"] != result["deterministic_result_hash"]:
+                    raise ValueError("EXPERIMENT_HASH_CONFLICT")
+                row = existing
             for artifact in artifacts:
                 connection.execute(text(
                     "INSERT INTO experiment_artifacts(artifact_id,experiment_id,kind,relative_path,sha256,row_count,schema_metadata) "
-                    "VALUES(:aid,:eid,:kind,:path,:hash,:rows,CAST(:schema AS json))"
+                    "VALUES(:aid,:eid,:kind,:path,:hash,:rows,CAST(:schema AS json)) "
+                    "ON CONFLICT (experiment_id, kind) DO NOTHING"
                 ), {"aid": str(uuid7()), "eid": result["experiment_id"], **artifact,
                     "schema": json.dumps(artifact.get("schema_metadata", {}))})
             connection.execute(text(

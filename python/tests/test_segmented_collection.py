@@ -83,6 +83,8 @@ def test_date_windows_are_stable_and_segment_resume_reads_bronze(tmp_path) -> No
     )
 
     assert len(first.records) == len(resumed.records) == 1
+    assert isinstance(resumed.records[0], DailyBarSourceRecord)
+    assert resumed.records[0].trade_date == date(2024, 1, 1)
     assert resumed.raw_records == ({"raw_extra": "preserved"},)
     assert resumed.task_id == task_id
 

@@ -100,7 +100,7 @@ def test_worker_claims_runner_and_indexes_completed_experiment(
         "max_participation_rate": "0.1", "risk_config": {},
         "initial_cash": "200000.0000", "random_seed": 42,
     }
-    task, _ = repository.submit_task(owner, "request-123", payload)
+    task, _ = repository.submit_task(owner, "backtest", "request-123", payload)
     result = {"experiment_id": "exp-123", "deterministic_result_hash": "b" * 64,
               "metrics": {}}
 
@@ -137,6 +137,10 @@ def test_worker_claims_runner_and_indexes_completed_experiment(
         "quant.worker.service.subprocess.Popen", lambda *args, **kwargs: FakeProcess()
     )
     monkeypatch.setattr("quant.worker.service.build_presentation", lambda *args: ({}, []))
+    monkeypatch.setattr("quant.worker.service.capture", lambda: {
+        "engine_version": "0.1.0", "producer_git_sha": "test",
+        "producer_code_hash": "test", "environment_lock_sha256": "test",
+    })
     settings = Settings(environment="test", local_data_root=tmp_path / "data",
                         artifact_root=tmp_path / "artifacts")
     assert WorkerService(settings, repository).run_once() is True
@@ -147,7 +151,7 @@ def test_worker_claims_runner_and_indexes_completed_experiment(
 def test_worker_fails_when_strategy_version_disappears(tmp_path: Path) -> None:
     repository = InMemoryControlRepository()
     owner = repository.bootstrap_admin("admin", "hash")
-    task, _ = repository.submit_task(owner, "request-123", {
+    task, _ = repository.submit_task(owner, "backtest", "request-123", {
         "strategy_version_id": "missing", "parameters": {},
     })
     service = WorkerService(Settings(environment="test", artifact_root=tmp_path), repository)

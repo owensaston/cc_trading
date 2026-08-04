@@ -5,5 +5,7 @@
 | [0001](0001-modular-monolith-and-windows-runtime.md) | Accepted | 模块化单体、独立 Worker、C++/Python Windows 同机集成 |
 | [0002](0002-hybrid-transactional-and-parquet-storage.md) | Accepted | PostgreSQL 与版本化 Parquet 混合存储 |
 | [0003](0003-point-in-time-strategy-and-execution-boundary.md) | Accepted | 策略输出目标组合、C++ 独占订单/撮合/账本，严格 T/T+1 |
+| [0004](0004-replay-archive-and-snapshot-reading.md) | Accepted | 实验重放/归档为独立任务并锚定不可变哈希链；快照范围行情读取对齐 C++ 门户完整性 |
+| [0005](0005-optional-market-state-in-backtest.md) | Accepted | 回测门户市场状态数据集可选化：缺失时无停牌/涨跌停约束，真实数据快照可直接回测 |
 
 新增 ADR 使用四位递增编号。状态可为 `Proposed`、`Accepted`、`Superseded` 或 `Rejected`；已接受 ADR 不删除，由后续 ADR 显式替代。

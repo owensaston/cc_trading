@@ -5,8 +5,8 @@ def test_task_idempotency_and_state_machine() -> None:
     repository = InMemoryControlRepository()
     owner = repository.bootstrap_admin("admin", "hash")
     payload = {"strategy_version_id": "version-1", "value": "1.0000"}
-    first, created = repository.submit_task(owner, "request-123", payload)
-    repeated, repeated_created = repository.submit_task(owner, "request-123", payload)
+    first, created = repository.submit_task(owner, "backtest", "request-123", payload)
+    repeated, repeated_created = repository.submit_task(owner, "backtest", "request-123", payload)
 
     assert created is True
     assert repeated_created is False
@@ -28,7 +28,7 @@ def test_task_idempotency_and_state_machine() -> None:
 def test_queued_task_cancels_terminally() -> None:
     repository = InMemoryControlRepository()
     owner = repository.bootstrap_admin("admin", "hash")
-    task, _ = repository.submit_task(owner, "request-123", {"value": 1})
+    task, _ = repository.submit_task(owner, "backtest", "request-123", {"value": 1})
     cancelled = repository.cancel_task(owner, task["task_id"])
     assert cancelled is not None
     assert cancelled["status"] == "cancelled"
@@ -55,14 +55,18 @@ def test_strategy_versions_and_experiment_are_owner_scoped() -> None:
         owner, strategy["strategy_id"], "source", "a" * 64, {"type": "object"}, {}
     )
     assert duplicate["strategy_version_id"] == version["strategy_version_id"]
-    task, _ = repository.submit_task(owner, "request-123", {"value": 1})
+    task, _ = repository.submit_task(owner, "backtest", "request-123", {"value": 1})
     experiment = repository.save_experiment(
         task["task_id"], version["strategy_version_id"], "snapshot", "benchmark",
         {"experiment_id": "exp-123", "deterministic_result_hash": "b" * 64, "metrics": {}},
         "experiments/exp-123", {}, [],
     )
     assert repository.get_experiment(owner, experiment["experiment_id"]) == experiment
-    assert repository.list_experiments(owner) == [experiment]
+    items, total = repository.list_experiments(owner)
+    assert items == [experiment]
+    assert total == 1
+    paginated, _ = repository.list_experiments(owner, limit=1, offset=1)
+    assert paginated == []
 
 
 def test_session_lifecycle() -> None:

@@ -3,6 +3,7 @@
 #include "quant/core/artifacts.hpp"
 #include "quant/core/data_portal.hpp"
 #include "quant/core/engine.hpp"
+#include "quant/core/version.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -380,9 +381,10 @@ std::string run_backtest_json(
             });
         }
         const json manifest = {
-            {"experiment_manifest_version", "1.0"},
+            {"experiment_manifest_version", "1.1"},
             {"experiment_id", experiment_id},
             {"deterministic_result_hash", deterministic_hash},
+            {"engine_version", version()},
             {"data_snapshot_id", request.data_snapshot_id},
             {"execution_rule_version", request.rules.version},
             {"fee_version", request.fees.version},

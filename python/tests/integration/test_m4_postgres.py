@@ -18,6 +18,7 @@ def test_m4_migration_has_control_plane_tables_and_head_revision() -> None:
     assert {
         "app_users", "user_sessions", "strategies", "strategy_versions", "tasks",
         "task_events", "experiments", "experiment_artifacts", "worker_heartbeats",
+        "experiment_replays", "experiment_archive_attempts",
     } <= tables
     with engine.connect() as connection:
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
@@ -25,7 +26,13 @@ def test_m4_migration_has_control_plane_tables_and_head_revision() -> None:
             "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND "
             "tgname IN ('strategy_versions_immutable','experiments_immutable')"
         )).scalars())
-    assert revision == "20260803_0004"
+        columns = {row[0] for row in connection.execute(text(
+            "SELECT column_name FROM information_schema.columns WHERE table_name='experiments'"
+        ))}
+    assert revision == "20260804_0006"
     assert triggers == {"strategy_versions_immutable", "experiments_immutable"}
+    assert {
+        "producer_git_sha", "producer_code_hash", "environment_lock_sha256", "engine_version",
+    } <= columns
     task_foreign_keys = {item["name"] for item in inspect(engine).get_foreign_keys("tasks")}
     assert "fk_tasks_experiment" in task_foreign_keys

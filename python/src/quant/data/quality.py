@@ -127,7 +127,10 @@ def _check_daily_bars(
         key = f"{row['instrument_id']}:{row['trade_date']}"
         values = [Decimal(row[name]) for name in ("open", "high", "low", "close")]
         open_price, high, low, close = values
-        if min(values) <= 0 or Decimal(row["turnover"]) < 0 or int(row["volume"]) < 0:
+        # Gold adjusted bars carry no turnover/volume columns; skip when absent.
+        turnover = Decimal(row["turnover"]) if "turnover" in row else Decimal(0)
+        volume = int(row["volume"]) if "volume" in row else 0
+        if min(values) <= 0 or turnover < 0 or volume < 0:
             findings.append(
                 QualityFinding(
                     rule="non_negative_market_values",

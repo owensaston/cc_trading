@@ -1,22 +1,24 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://cc-trading.local/schemas/1.0/experiment_manifest.json",
-  "title": "ExperimentManifest 1.0",
+  "title": "ExperimentManifest 1.1",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "experiment_manifest_version",
     "experiment_id",
     "deterministic_result_hash",
+    "engine_version",
     "data_snapshot_id",
     "execution_rule_version",
     "fee_version",
     "files"
   ],
   "properties": {
-    "experiment_manifest_version": {"const": "1.0"},
+    "experiment_manifest_version": {"const": "1.1"},
     "experiment_id": {"type": "string"},
     "deterministic_result_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "engine_version": {"type": "string"},
     "data_snapshot_id": {"type": "string"},
     "execution_rule_version": {"type": "string"},
     "fee_version": {"type": "string"},

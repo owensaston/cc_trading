@@ -85,14 +85,16 @@ Quantity DailyMatcher::executable_quantity(
     if (bar.status == TradingStatus::suspended) {
         return 0;
     }
-    if (bar.status != TradingStatus::trading || !bar.upper_limit || !bar.lower_limit) {
-        throw DomainError("MISSING_TRADING_CONSTRAINT", "Trading status or price limits are missing.");
+    if (bar.status != TradingStatus::trading) {
+        throw DomainError("MISSING_TRADING_CONSTRAINT", "Trading status is not tradable.");
     }
-    if (order.side == Side::buy && bar.open >= *bar.upper_limit) {
-        throw DomainError("LIMIT_UP_BUY_REJECTED", "Buy order rejected at upper price limit.");
-    }
-    if (order.side == Side::sell && bar.open <= *bar.lower_limit) {
-        throw DomainError("LIMIT_DOWN_SELL_REJECTED", "Sell order rejected at lower price limit.");
+    if (bar.upper_limit && bar.lower_limit) {
+        if (order.side == Side::buy && bar.open >= *bar.upper_limit) {
+            throw DomainError("LIMIT_UP_BUY_REJECTED", "Buy order rejected at upper price limit.");
+        }
+        if (order.side == Side::sell && bar.open <= *bar.lower_limit) {
+            throw DomainError("LIMIT_DOWN_SELL_REJECTED", "Sell order rejected at lower price limit.");
+        }
     }
     if (!previous) {
         throw DomainError("MISSING_PREVIOUS_VOLUME", "Previous visible volume is required.");

@@ -18,13 +18,30 @@ from uuid6 import uuid7
 
 from quant.data.metadata import MetadataRepository
 from quant.data.models import (
+    AdjustmentFactorRecord,
+    CorporateActionRecord,
+    DailyBarSourceRecord,
     DataBatch,
     DatasetManifest,
     DatasetName,
+    InstrumentRecord,
+    PriceLimitRecord,
     PublishedFile,
     QualityReport,
+    TradeCalendarRecord,
+    TradingStatusRecord,
 )
 from quant.data.schemas import SCHEMA_VERSIONS
+
+RECORD_MODELS = {
+    DatasetName.INSTRUMENTS: InstrumentRecord,
+    DatasetName.TRADE_CALENDAR: TradeCalendarRecord,
+    DatasetName.DAILY_BARS: DailyBarSourceRecord,
+    DatasetName.ADJUSTMENT_FACTORS: AdjustmentFactorRecord,
+    DatasetName.TRADING_STATUS: TradingStatusRecord,
+    DatasetName.PRICE_LIMITS: PriceLimitRecord,
+    DatasetName.CORPORATE_ACTIONS: CorporateActionRecord,
+}
 
 
 def sha256_file(path: Path) -> str:
@@ -147,7 +164,16 @@ class DataLakePublisher:
         if not path.is_relative_to(self.local_root) or path.suffix != ".parquet":
             raise ValueError("Bronze checkpoint path is unsafe.")
         sidecar = path.with_suffix(".batch.json")
-        return DataBatch[Any].model_validate_json(sidecar.read_text(encoding="utf-8"))
+        batch = DataBatch[Any].model_validate_json(sidecar.read_text(encoding="utf-8"))
+        record_model = RECORD_MODELS.get(batch.dataset)
+        if record_model is not None:
+            batch = batch.model_copy(update={
+                "records": tuple(
+                    record_model.model_validate(item)  # type: ignore[attr-defined]
+                    for item in batch.records
+                )
+            })
+        return batch
 
     def publish(
         self,

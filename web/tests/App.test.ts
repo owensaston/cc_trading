@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import App from "../src/App.vue";
 
 describe("App", () => {
-  it("renders the M4 research navigation", async () => {
+  it("renders the M5 research navigation", async () => {
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [{ path: "/", component: defineComponent({ template: "<div>dashboard</div>" }) }],
@@ -18,7 +18,8 @@ describe("App", () => {
     const html = await renderToString(app);
 
     expect(html).toContain("A股日频量化工作台");
-    expect(html).toContain("M4 · RESEARCH CONTROL PLANE");
+    expect(html).toContain("M5 · RESEARCH CONTROL PLANE");
     expect(html).toContain("实验管理");
+    expect(html).toContain("行情研究");
   });
 });

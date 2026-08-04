@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     task_timeout_seconds: int = Field(default=900, ge=10, le=86_400)
     task_memory_limit_mb: int = Field(default=4096, ge=256, le=65_536)
     sse_heartbeat_seconds: int = Field(default=15, ge=5, le=120)
+    login_rate_limit: int = Field(default=5, ge=1, le=1000)
     web_origin: str = "http://127.0.0.1:5173"
 
     def safe_summary(self) -> dict[str, str | int]:

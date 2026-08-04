@@ -74,6 +74,22 @@ def test_cli_equivalent_and_python_strategy_have_identical_domain_hash(tmp_path:
     } == GOLDEN["artifact_rows"]
 
 
+def test_experiment_manifest_records_engine_version_without_changing_hash(tmp_path: Path) -> None:
+    result = run(
+        _request(),
+        data_root=DATA_ROOT,
+        artifact_root=tmp_path / "manifest",
+    )
+    manifest = json.loads(
+        (tmp_path / "manifest" / "experiments" / result.experiment_id / "manifest.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert manifest["experiment_manifest_version"] == "1.1"
+    assert manifest["engine_version"] == "0.1.0"
+    assert result.deterministic_result_hash == GOLDEN["deterministic_result_hash"]
+
+
 def test_native_experiment_verifier_detects_tampering(tmp_path: Path) -> None:
     from quant import _quant_core
 

@@ -422,9 +422,12 @@ ManifestDataPortal::ManifestDataPortal(
     };
     std::set<std::string> member_datasets;
     const std::set<std::string> required_datasets{
-        "instruments", "trade_calendar", "daily_bars", "adjusted_daily_bars",
-        "trading_status", "price_limits"
+        "instruments", "trade_calendar", "daily_bars", "adjusted_daily_bars"
     };
+    // Suspension and price-limit datasets are enhancement-only: live providers
+    // do not publish them yet, so snapshots without them trade with no
+    // suspension/limit constraints instead of being rejected.
+    const std::set<std::string> optional_datasets{"trading_status", "price_limits"};
 
     for (const auto& member : snapshot.at("members")) {
         const auto dataset = member.at("dataset").get<std::string>();
@@ -602,6 +605,8 @@ ManifestDataPortal::ManifestDataPortal(
     if (!std::ranges::includes(member_datasets, required_datasets)) {
         throw DomainError("INCOMPLETE_DATA_SNAPSHOT", "Snapshot is missing a required dataset member.");
     }
+    const bool has_status_member = member_datasets.contains("trading_status");
+    const bool has_limits_member = member_datasets.contains("price_limits");
     for (auto& [key, bar] : bars_) {
         const auto instrument = asset_types.find(bar.instrument_id);
         if (instrument == asset_types.end() || instrument->second != bar.asset_type) {
@@ -609,15 +614,19 @@ ManifestDataPortal::ManifestDataPortal(
                 "INSTRUMENT_REFERENCE_MISMATCH", "Daily bar instrument metadata is missing or inconsistent."
             );
         }
-        if (!adjusted.contains(key) || !statuses.contains(key) || !limits.contains(key)) {
+        if (!adjusted.contains(key)
+            || (has_status_member && !statuses.contains(key))
+            || (has_limits_member && !limits.contains(key))) {
             throw DomainError(
                 "INCOMPLETE_MARKET_SNAPSHOT", "Bar lacks adjusted price, status, or price limits."
             );
         }
         bar.adjusted_close = adjusted.at(key);
-        bar.status = statuses.at(key);
-        bar.upper_limit = limits.at(key).first;
-        bar.lower_limit = limits.at(key).second;
+        bar.status = has_status_member ? statuses.at(key) : TradingStatus::trading;
+        if (has_limits_member) {
+            bar.upper_limit = limits.at(key).first;
+            bar.lower_limit = limits.at(key).second;
+        }
     }
     std::ranges::sort(dates_);
     dates_.erase(std::unique(dates_.begin(), dates_.end()), dates_.end());

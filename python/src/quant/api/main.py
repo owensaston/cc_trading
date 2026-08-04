@@ -35,6 +35,8 @@ from quant.control.security import (
     validate_strategy_source,
     verify_password,
 )
+from quant.data.models import DataSnapshotManifest
+from quant.data.snapshot_reader import SnapshotMarketReader, SnapshotReadError
 from quant.data.storage import sha256_file
 from quant.logging import configure_logging, get_logger
 from quant.version import __version__
@@ -65,8 +67,9 @@ class StrategyValidationRequest(StrategyVersionCreate):
 
 
 class LoginLimiter:
-    def __init__(self, redis_client: Redis | None) -> None:
+    def __init__(self, redis_client: Redis | None, limit: int = 5) -> None:
         self.redis = redis_client
+        self.limit = limit
 
     async def allow(self, identity: str) -> bool:
         if self.redis is None:
@@ -76,7 +79,7 @@ class LoginLimiter:
             count = await self.redis.incr(key)
             if count == 1:
                 await self.redis.expire(key, 300)
-            return bool(count <= 5)
+            return bool(count <= self.limit)
         except RedisError:
             return False
 
@@ -120,7 +123,7 @@ def create_app(
         )
     if redis_client is None and runtime_settings.environment != "test":
         redis_client = Redis.from_url(runtime_settings.redis_url, decode_responses=True)
-    limiter = LoginLimiter(redis_client)
+    limiter = LoginLimiter(redis_client, runtime_settings.login_rate_limit)
 
     @asynccontextmanager
     async def lifespan(app_: FastAPI) -> AsyncIterator[None]:
@@ -292,8 +295,14 @@ def create_app(
                 "artifact_root": str(runtime_settings.artifact_root), "checks": checks}
 
     @app.get("/api/v1/strategies", tags=["strategies"])
-    async def strategies(session: Annotated[dict[str, Any], Depends(current_session)]) -> dict[str, Any]:
-        return {"items": [public_row(row) for row in repository.list_strategies(session["user_id"])]}
+    async def strategies(
+        session: Annotated[dict[str, Any], Depends(current_session)],
+        limit: int = 50, offset: int = 0,
+    ) -> dict[str, Any]:
+        items, total = repository.list_strategies(
+            session["user_id"], limit=min(max(limit, 1), 200), offset=max(offset, 0)
+        )
+        return {"items": [public_row(row) for row in items], "total": total}
 
     @app.post("/api/v1/strategies", status_code=201, tags=["strategies"])
     async def create_strategy(
@@ -392,11 +401,81 @@ def create_app(
         return row
 
     @app.get("/api/v1/data/snapshots/{snapshot_id}/instruments", tags=["data"])
-    async def snapshot_instruments(snapshot_id: str, session: Annotated[dict[str, Any], Depends(current_session)]) -> dict[str, Any]:
+    async def snapshot_instruments(
+        snapshot_id: str,
+        session: Annotated[dict[str, Any], Depends(current_session)],
+        with_bars: bool = False,
+    ) -> dict[str, Any]:
         del session
-        if repository.get_snapshot(snapshot_id) is None:
+        row = repository.get_snapshot(snapshot_id)
+        if row is None:
             raise HTTPException(status_code=404, detail="NOT_FOUND")
-        return {"items": repository.snapshot_instruments(snapshot_id)}
+        items = repository.snapshot_instruments(snapshot_id)
+        scope = "all"
+        if with_bars:
+            try:
+                raw_manifest = row["manifest"]
+                manifest = (
+                    DataSnapshotManifest.model_validate_json(raw_manifest)
+                    if isinstance(raw_manifest, str)
+                    else DataSnapshotManifest.model_validate(raw_manifest)
+                )
+                reader = SnapshotMarketReader(runtime_settings.local_data_root, manifest)
+                available = reader.daily_bars_instruments()
+            except SnapshotReadError as error:
+                raise HTTPException(status_code=409, detail=error.code) from error
+            except (ValueError, TypeError):
+                raise HTTPException(status_code=409, detail="SNAPSHOT_INTEGRITY_FAILED") from None
+            items = [item for item in items if item["instrument_id"] in available]
+            scope = "with_bars"
+        return {"items": items, "total": len(items), "scope": scope}
+
+    @app.get("/api/v1/data/snapshots/{snapshot_id}/bars", tags=["data"])
+    async def snapshot_bars(
+        snapshot_id: str,
+        session: Annotated[dict[str, Any], Depends(current_session)],
+        instrument_id: str,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        price: str = "actual",
+    ) -> dict[str, Any]:
+        del session
+        if price not in {"actual", "qfq", "hfq"}:
+            raise HTTPException(status_code=422, detail="INVALID_PRICE_MODE")
+        row = repository.get_snapshot(snapshot_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="NOT_FOUND")
+        try:
+            raw_manifest = row["manifest"]
+            manifest = (
+                DataSnapshotManifest.model_validate_json(raw_manifest)
+                if isinstance(raw_manifest, str)
+                else DataSnapshotManifest.model_validate(raw_manifest)
+            )
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=409, detail="SNAPSHOT_INTEGRITY_FAILED") from None
+        window_start = start_date or manifest.start_date
+        window_end = end_date or manifest.end_date
+        try:
+            reader = SnapshotMarketReader(runtime_settings.local_data_root, manifest)
+            items = reader.bars(instrument_id, window_start, window_end, price)
+        except SnapshotReadError as error:
+            status = {
+                "NOT_FOUND": 404, "INSTRUMENT_NOT_IN_SNAPSHOT": 404,
+                "OUTSIDE_SNAPSHOT_RANGE": 422, "INVALID_RANGE": 422,
+                "ADJUSTMENT_POLICY_UNAVAILABLE": 422,
+            }.get(error.code, 409)
+            raise HTTPException(status_code=status, detail=error.code) from error
+        if len(items) > 5000:
+            raise HTTPException(status_code=422, detail="BAR_RANGE_TOO_LARGE")
+        instrument = reader.instrument(instrument_id)
+        return {
+            "instrument": instrument,
+            "price": price,
+            "coverage": {"start_date": str(manifest.start_date),
+                         "end_date": str(manifest.end_date)},
+            "items": items,
+        }
 
     @app.post("/api/v1/backtests", status_code=202, tags=["backtests"])
     async def submit_backtest(
@@ -410,7 +489,7 @@ def create_app(
         try:
             Draft202012Validator(version["parameter_schema"]).validate(payload.parameters)
             task, created = repository.submit_task(
-                session["user_id"], idempotency_key,
+                session["user_id"], "backtest", idempotency_key,
                 json.loads(payload.model_dump_json()),
             )
         except ValidationError as error:
@@ -425,8 +504,14 @@ def create_app(
                           "events": f"/api/v1/tasks/{task['task_id']}/events"}}
 
     @app.get("/api/v1/tasks", tags=["tasks"])
-    async def tasks(session: Annotated[dict[str, Any], Depends(current_session)]) -> dict[str, Any]:
-        return {"items": [public_row(row) for row in repository.list_tasks(session["user_id"])]}
+    async def tasks(
+        session: Annotated[dict[str, Any], Depends(current_session)],
+        limit: int = 50, offset: int = 0,
+    ) -> dict[str, Any]:
+        items, total = repository.list_tasks(
+            session["user_id"], limit=min(max(limit, 1), 200), offset=max(offset, 0)
+        )
+        return {"items": [public_row(row) for row in items], "total": total}
 
     @app.get("/api/v1/tasks/{task_id}", tags=["tasks"])
     async def task(task_id: str, session: Annotated[dict[str, Any], Depends(current_session)]) -> dict[str, Any]:
@@ -482,15 +567,129 @@ def create_app(
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/api/v1/experiments", tags=["experiments"])
-    async def experiments(session: Annotated[dict[str, Any], Depends(current_session)]) -> dict[str, Any]:
-        return {"items": repository.list_experiments(session["user_id"])}
+    async def experiments(
+        session: Annotated[dict[str, Any], Depends(current_session)],
+        limit: int = 50, offset: int = 0,
+        data_snapshot_id: str | None = None, strategy_version_id: str | None = None,
+    ) -> dict[str, Any]:
+        items, total = repository.list_experiments(
+            session["user_id"], limit=min(max(limit, 1), 200), offset=max(offset, 0),
+            data_snapshot_id=data_snapshot_id, strategy_version_id=strategy_version_id,
+        )
+        return {"items": items, "total": total}
+
+    @app.get("/api/v1/experiments/compare", tags=["experiments"])
+    async def experiments_compare(
+        session: Annotated[dict[str, Any], Depends(current_session)],
+        ids: str,
+    ) -> dict[str, Any]:
+        experiment_ids = [item for item in ids.split(",") if item]
+        if len(experiment_ids) < 2 or len(experiment_ids) > 6:
+            raise HTTPException(status_code=422, detail="COMPARISON_INVALID_COUNT")
+        curves: dict[str, dict[str, str]] = {}
+        experiments: list[dict[str, Any]] = []
+        for experiment_id in dict.fromkeys(experiment_ids):
+            row = repository.get_experiment(session["user_id"], experiment_id)
+            if row is None:
+                raise HTTPException(status_code=404, detail="NOT_FOUND")
+            if row["status"] != "completed":
+                raise HTTPException(status_code=409, detail="EXPERIMENT_NOT_COMPLETED")
+            path = experiment_file(row, "presentation/equity_curve.parquet")
+            curve = {
+                str(item["trade_date"]): tabular_row(item)["strategy_equity"]
+                for item in pq.read_table(path).to_pylist()
+            }
+            curves[experiment_id] = curve
+            experiments.append({
+                "experiment_id": experiment_id,
+                "deterministic_result_hash": row["deterministic_result_hash"],
+                "benchmark_instrument_id": row["benchmark_instrument_id"],
+                "metrics": row["metrics"],
+                "created_at_utc": row["created_at_utc"],
+            })
+        common_dates = sorted(set.intersection(*(set(curve) for curve in curves.values())))
+        return {
+            "experiments": experiments,
+            "dates": common_dates,
+            "series": {
+                experiment_id: [curve.get(d) for d in common_dates]
+                for experiment_id, curve in curves.items()
+            },
+        }
 
     @app.get("/api/v1/experiments/{experiment_id}", tags=["experiments"])
     async def experiment(experiment_id: str, session: Annotated[dict[str, Any], Depends(current_session)]) -> dict[str, Any]:
         row = repository.get_experiment(session["user_id"], experiment_id)
         if row is None:
             raise HTTPException(status_code=404, detail="NOT_FOUND")
+        row["archive"] = repository.latest_archive_attempt(experiment_id)
         return row
+
+    @app.post("/api/v1/experiments/{experiment_id}/replay", status_code=202, tags=["experiments"])
+    async def replay_experiment(
+        experiment_id: str,
+        session: Annotated[dict[str, Any], Depends(mutation_session)],
+        idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=128)],
+    ) -> dict[str, Any]:
+        row = repository.get_experiment(session["user_id"], experiment_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="NOT_FOUND")
+        if row["status"] != "completed":
+            raise HTTPException(status_code=409, detail="EXPERIMENT_NOT_COMPLETED")
+        try:
+            task, created = repository.submit_task(
+                session["user_id"], "replay", idempotency_key, {"experiment_id": experiment_id}
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        if created and redis_client is not None:
+            with suppress(RedisError):
+                await redis_client.publish("quant:tasks", task["task_id"])
+        return {"task_id": task["task_id"], "status": task["status"], "reused": not created,
+                "links": {"self": f"/api/v1/tasks/{task['task_id']}",
+                          "events": f"/api/v1/tasks/{task['task_id']}/events"}}
+
+    @app.get("/api/v1/experiments/{experiment_id}/replays", tags=["experiments"])
+    async def experiment_replays(
+        experiment_id: str, session: Annotated[dict[str, Any], Depends(current_session)]
+    ) -> dict[str, Any]:
+        row = repository.get_experiment(session["user_id"], experiment_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="NOT_FOUND")
+        return {"items": [tabular_row(item) for item in repository.list_experiment_replays(experiment_id)]}
+
+    @app.post("/api/v1/experiments/{experiment_id}/archive", status_code=202, tags=["experiments"])
+    async def archive_experiment(
+        experiment_id: str,
+        session: Annotated[dict[str, Any], Depends(mutation_session)],
+        idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=128)],
+    ) -> dict[str, Any]:
+        row = repository.get_experiment(session["user_id"], experiment_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="NOT_FOUND")
+        if row["status"] != "completed":
+            raise HTTPException(status_code=409, detail="EXPERIMENT_NOT_COMPLETED")
+        try:
+            task, created = repository.submit_task(
+                session["user_id"], "archive", idempotency_key, {"experiment_id": experiment_id}
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        if created and redis_client is not None:
+            with suppress(RedisError):
+                await redis_client.publish("quant:tasks", task["task_id"])
+        return {"task_id": task["task_id"], "status": task["status"], "reused": not created,
+                "links": {"self": f"/api/v1/tasks/{task['task_id']}",
+                          "events": f"/api/v1/tasks/{task['task_id']}/events"}}
+
+    @app.get("/api/v1/experiments/{experiment_id}/archive-attempts", tags=["experiments"])
+    async def experiment_archive_attempts(
+        experiment_id: str, session: Annotated[dict[str, Any], Depends(current_session)]
+    ) -> dict[str, Any]:
+        row = repository.get_experiment(session["user_id"], experiment_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="NOT_FOUND")
+        return {"items": [tabular_row(item) for item in repository.list_archive_attempts(experiment_id)]}
 
     def experiment_file(row: dict[str, Any], filename: str) -> Path:
         base = (runtime_settings.artifact_root / str(row["artifact_relative_path"])).resolve()

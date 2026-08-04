@@ -96,7 +96,7 @@ def test_authenticated_strategy_and_idempotent_backtest_flow() -> None:
             assert (await client.get("/api/v1/tasks/missing")).status_code == 404
             assert (await client.get("/api/v1/data/snapshots/missing")).status_code == 404
             assert (await client.get("/api/v1/experiments/missing")).status_code == 404
-            assert (await client.get("/api/v1/experiments")).json() == {"items": []}
+            assert (await client.get("/api/v1/experiments")).json() == {"items": [], "total": 0}
             logout = await client.delete("/api/v1/auth/session", headers=headers)
             assert logout.status_code == 204
 

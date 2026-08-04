@@ -25,6 +25,15 @@ REQUIRED_SNAPSHOT_DATASETS: Final[frozenset[DatasetName]] = frozenset(
         DatasetName.TRADE_CALENDAR,
         DatasetName.DAILY_BARS,
         DatasetName.ADJUSTED_DAILY_BARS,
+    }
+)
+
+# Market-state datasets are enhancement-only for research snapshots: live
+# providers do not publish them yet, so they must not block snapshot creation.
+# The native backtest portal still requires the full six-member set.
+# corporate_actions is accepted but never coverage-checked (event-dated rows).
+OPTIONAL_SNAPSHOT_DATASETS: Final[frozenset[DatasetName]] = frozenset(
+    {
         DatasetName.TRADING_STATUS,
         DatasetName.PRICE_LIMITS,
     }
@@ -157,7 +166,9 @@ class DataSnapshotService:
             raise ValueError(f"Version {manifest.data_version} is not published and usable.")
         if any(item.severity.value == "fatal" for item in manifest.quality_report.findings):
             raise ValueError(f"Version {manifest.data_version} contains a fatal finding.")
-        coverage_datasets = REQUIRED_SNAPSHOT_DATASETS - {DatasetName.INSTRUMENTS}
+        coverage_datasets = (REQUIRED_SNAPSHOT_DATASETS | OPTIONAL_SNAPSHOT_DATASETS) - {
+            DatasetName.INSTRUMENTS
+        }
         if dataset in coverage_datasets:
             if manifest.min_trade_date is None or manifest.max_trade_date is None:
                 raise ValueError(
