@@ -16,10 +16,12 @@ test("candlestick workspace renders snapshot bars and experiment markers", async
   const picker = page.getByRole("textbox", { name: "证券搜索" });
   await expect(picker).toBeVisible();
   await expect(picker).toHaveAttribute("placeholder", /\.SSE/);
-  await picker.fill("600000");
-  await page.getByRole("button", { name: /600000\.SSE/ }).click();
+  const placeholder = (await picker.getAttribute("placeholder")) || "";
+  const code = placeholder.split(" ")[0].split(".")[0];
+  await picker.fill(code);
+  await page.getByRole("button", { name: new RegExp(code) }).click();
   await expect(page.locator(".candle-chart")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(".section-title h3", { hasText: "600000.SSE" })).toBeVisible();
+  await expect(page.locator(".section-title h3", { hasText: code })).toBeVisible();
   await page.getByLabel("价格模式").selectOption("qfq");
   await expect(page.locator(".section-title h3", { hasText: "前复权" })).toBeVisible();
   const experiments = await page.getByLabel("叠加实验标记").locator("option").allTextContents();

@@ -17,6 +17,6 @@ default 5; raise it for local E2E runs). The provider hard timeout
 (`QUANT_PROVIDER_TIMEOUT_SECONDS`) also bounds every AKShare socket call, and the
 segment/probe runner terminates provider subprocesses that exceed it.
 
-PostgreSQL defaults to host port `15432` because Windows/Hyper-V may reserve the standard `5432` range. Containers still listen on PostgreSQL's standard internal port. Both host ports remain configurable.
+PostgreSQL defaults to host port `15432` because Windows/Hyper-V may reserve the standard `5432` range. Containers still listen on PostgreSQL's standard internal port. Both host ports remain configurable. The API defaults to `8500` (port `8000` falls inside the Hyper-V reserved range on this machine); the Vite dev proxy targets it and can be overridden with `QUANT_WEB_API_PROXY`.
 
 C++ domain code does not read environment variables directly. The Python application layer validates configuration and later passes a versioned request to C++.

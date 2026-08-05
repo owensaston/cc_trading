@@ -318,6 +318,7 @@ class AkshareProvider:
     ) -> DataBatch[DailyBarSourceRecord]:
         all_rows: list[dict[str, Any]] = []
         records: list[DailyBarSourceRecord] = []
+        used_endpoints: set[str] = set()
         for instrument in instruments:
             time.sleep(self._rate_limit_seconds)
             symbol_prefix = {
@@ -329,7 +330,7 @@ class AkshareProvider:
                 frame = self._call(
                     self.client.fund_etf_hist_sina, symbol=f"{symbol_prefix}{instrument.local_code}"
                 )
-                endpoint = "fund_etf_hist_sina"
+                used_endpoints.add("fund_etf_hist_sina")
             else:
                 frame = self._call(
                     self.client.stock_zh_a_daily,
@@ -338,13 +339,13 @@ class AkshareProvider:
                     end_date=end_date.strftime("%Y%m%d"),
                     adjust="",
                 )
-                endpoint = "stock_zh_a_daily"
+                used_endpoints.add("stock_zh_a_daily")
             rows = self._rows(frame)
             required = {"date", "open", "high", "low", "close", "volume"}
             if rows and not required.issubset(rows[0]):
                 raise ProviderError(
                     ProviderErrorCode.SCHEMA_CHANGED,
-                    f"AKShare {endpoint} columns changed.",
+                    f"AKShare {instrument.asset_type.value} daily-bar columns changed.",
                     details={"instrument": instrument.local_code},
                 )
             ordered = sorted(
@@ -377,7 +378,7 @@ class AkshareProvider:
         return DataBatch(
             provider_id=self.provider_id,
             dataset=DatasetName.DAILY_BARS,
-            endpoint="stock_zh_a_daily|fund_etf_hist_sina",
+            endpoint="|".join(sorted(used_endpoints)),
             request_parameters={
                 "start_date": start_date.isoformat(),
                 "end_date": end_date.isoformat(),

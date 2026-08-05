@@ -43,6 +43,14 @@ RECORD_MODELS = {
     DatasetName.CORPORATE_ACTIONS: CorporateActionRecord,
 }
 
+# Datasets that exist only as rule/derivation outputs and therefore live in
+# the gold layer even though their Arrow contracts are the silver ones.
+GOLD_DERIVED_DATASETS = frozenset({
+    DatasetName.ADJUSTED_DAILY_BARS,
+    DatasetName.PRICE_LIMITS,
+    DatasetName.TRADING_STATUS,
+})
+
 
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
@@ -213,7 +221,7 @@ class DataLakePublisher:
         status: Literal["published", "quarantined"] = (
             "published" if quality_report.publishable else "quarantined"
         )
-        layer = "gold" if dataset == DatasetName.ADJUSTED_DAILY_BARS else "silver"
+        layer = "gold" if dataset in GOLD_DERIVED_DATASETS else "silver"
         if status == "quarantined":
             layer = "quarantine"
         staging = self.local_root / "staging" / f"version={version_id}"

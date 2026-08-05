@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
@@ -15,21 +16,29 @@ from sqlalchemy import text
 from quant.config import Settings, get_settings
 from quant.data.derivation import derive_adjusted_daily_bars
 from quant.data.fixture_registry import register_m3_fixture
+from quant.data.market_state import (
+    RULE_CN_2024_V1,
+    derive_price_limits,
+    derive_trading_status,
+    infer_adjustment_factors,
+)
 from quant.data.metadata import SqlAlchemyMetadataRepository
 from quant.data.models import (
     AssetType,
     DataBatch,
+    DatasetManifest,
     DatasetName,
     DataTaskRequest,
     Exchange,
     InstrumentRef,
     ProviderError,
 )
-from quant.data.normalization import content_fingerprint
+from quant.data.normalization import content_fingerprint, quantize_price
 from quant.data.pipeline import DataIngestionService
 from quant.data.provider_timeout import run_with_hard_timeout
 from quant.data.providers import AkshareProvider, TushareProvider
 from quant.data.quality import validate_table
+from quant.data.schemas import schema_for
 from quant.data.segmented_collection import SegmentedCollector
 from quant.data.snapshots import DataSnapshotService
 from quant.data.storage import DataLakePublisher
@@ -428,6 +437,244 @@ def derive_adjusted(
             "daily_version": daily_version,
             "factor_version": factor_version,
             "policy": policy,
+        },
+        producer_git_sha=daily_manifest.producer_git_sha,
+        producer_code_hash=daily_manifest.producer_code_hash,
+    )
+    typer.echo(manifest.model_dump_json(indent=2))
+
+
+def _augment_missing_listings(
+    repository: SqlAlchemyMetadataRepository,
+    daily_table: pa.Table,
+    instruments_table: pa.Table,
+) -> pa.Table:
+    """Synthesize listing rows for bar instruments missing from the instruments member.
+
+    ETF instruments are not published by the AKShare instruments endpoint, so
+    their listing window is bounded by the observed bar window. The synthetic
+    rows carry source ``derived-listing`` so the derivation stays auditable.
+    """
+
+    from quant.data.schemas import schema_for
+
+    known = {str(row["instrument_id"]) for row in instruments_table.to_pylist()}
+    covered: dict[str, list[date]] = {}
+    for row in daily_table.to_pylist():
+        covered.setdefault(str(row["instrument_id"]), []).append(row["trade_date"])
+    missing = sorted(set(covered) - known)
+    if not missing:
+        return instruments_table
+
+    now = datetime.now(UTC)
+    synthetic: list[dict[str, object]] = []
+    for instrument_id in missing:
+        dates = covered[instrument_id]
+        identity = repository.identifier_for(instrument_id)
+        if identity is None:
+            continue
+        synthetic.append({
+            "instrument_id": instrument_id,
+            "exchange": str(identity["exchange"]), "local_code": str(identity["local_code"]),
+            "name": str(identity["local_code"]), "asset_type": str(identity["asset_type"]),
+            "listed_date": identity["listed_date"] or min(dates),
+            "delisted_date": identity["delisted_date"],
+            "is_st": bool(identity["is_st"]),
+            "source": "derived-listing", "ingested_at_utc": now,
+        })
+    if not synthetic:
+        return instruments_table
+    combined = pa.concat_tables([
+        instruments_table,
+        pa.Table.from_pylist(synthetic, schema=schema_for(DatasetName.INSTRUMENTS)),
+    ])
+    return combined
+
+
+@app.command("derive-market-state")
+def derive_market_state(
+    daily_version: Annotated[str, typer.Option("--daily-version")],
+    instruments_version: Annotated[str, typer.Option("--instruments-version")],
+    calendar_versions: Annotated[list[str], typer.Option("--calendar-version")],
+    rule_version: Annotated[str, typer.Option("--rule-version")] = "cn-2024-v1",
+) -> None:
+    """Create Gold price limits and trading status from locked Silver versions."""
+
+    if rule_version != RULE_CN_2024_V1:
+        raise typer.BadParameter(f"Only rule version {RULE_CN_2024_V1} is implemented.")
+    if not calendar_versions:
+        raise typer.BadParameter("At least one --calendar-version is required.")
+    _, repository, publisher = _runtime()
+    daily_manifest = repository.get(daily_version)
+    instruments_manifest = repository.get(instruments_version)
+    if daily_manifest is None or daily_manifest.dataset != DatasetName.DAILY_BARS:
+        raise typer.BadParameter("--daily-version is not a daily-bars version.")
+    if instruments_manifest is None or instruments_manifest.dataset != DatasetName.INSTRUMENTS:
+        raise typer.BadParameter("--instruments-version is not an instruments version.")
+
+    calendar_manifests: list[DatasetManifest] = []
+    for version in calendar_versions:
+        manifest = repository.get(version)
+        if manifest is None or manifest.dataset != DatasetName.TRADE_CALENDAR:
+            raise typer.BadParameter(
+                f"--calendar-version {version} is not a trade-calendar version."
+            )
+        calendar_manifests.append(manifest)
+
+    def load(manifest: DatasetManifest) -> pa.Table:
+        return pa.concat_tables([
+            pq.ParquetFile(publisher.local_root / item.relative_path).read()
+            for item in manifest.files
+        ])
+
+    daily_table = load(daily_manifest)
+    instruments_table = load(instruments_manifest)
+    calendar_tables = [load(manifest) for manifest in calendar_manifests]
+    calendar_table = (
+        pa.concat_tables(calendar_tables) if len(calendar_tables) > 1 else calendar_tables[0]
+    )
+
+    instruments_table = _augment_missing_listings(
+        repository, daily_table, instruments_table
+    )
+
+    for dataset, table in (
+        (DatasetName.PRICE_LIMITS, derive_price_limits(
+            daily_table, instruments_table, rule_version=rule_version
+        )),
+        (DatasetName.TRADING_STATUS, derive_trading_status(
+            daily_table, instruments_table, calendar_table
+        )),
+    ):
+        fingerprint = content_fingerprint(table.to_pylist())
+        quality = validate_table(dataset, table, fingerprint)
+        manifest = publisher.publish(
+            dataset=dataset,
+            table=table,
+            quality_report=quality,
+            sources=("derived",),
+            source_query_window={
+                "daily_version": daily_version,
+                "instruments_version": instruments_version,
+                "calendar_versions": ",".join(calendar_versions),
+                "rule_version": rule_version,
+            },
+            producer_git_sha=daily_manifest.producer_git_sha,
+            producer_code_hash=daily_manifest.producer_code_hash,
+        )
+        typer.echo(json.dumps({
+            "dataset": dataset.value,
+            "data_version": manifest.data_version,
+            "status": manifest.status,
+            "rows": manifest.row_count,
+        }, ensure_ascii=False))
+
+
+@app.command("derive-etf-factors")
+def derive_etf_factors(
+    daily_version: Annotated[str, typer.Option("--daily-version")],
+    instruments: Annotated[list[str], typer.Option("--instrument")],
+    start_date: Annotated[str, typer.Option("--start-date")],
+    end_date: Annotated[str, typer.Option("--end-date")],
+    factor_type: Annotated[str, typer.Option("--factor-type")] = "qfq",
+) -> None:
+    """Derive adjustment factors for ETFs from Tencent adjusted closes.
+
+    Tencent (qfinfo2) serves adjusted ETF closes that Sina does not. The factor
+    is inferred from the last common close ratio of the Tencent raw and adjusted
+    series, so ``research_price = real_price * factor`` holds for the window.
+    """
+
+    import socket
+    import time
+
+    if factor_type not in {"qfq", "hfq"}:
+        raise typer.BadParameter("--factor-type must be qfq or hfq.")
+    if not instruments:
+        raise typer.BadParameter("At least one --instrument is required.")
+    _, repository, publisher = _runtime()
+    daily_manifest = repository.get(daily_version)
+    if daily_manifest is None or daily_manifest.dataset != DatasetName.DAILY_BARS:
+        raise typer.BadParameter("--daily-version is not a daily-bars version.")
+    checked_start = _parse_date(start_date, "--start-date")
+    checked_end = _parse_date(end_date, "--end-date")
+
+    refs = [_parse_instrument(value) for value in instruments]
+    ref_by_code: dict[str, InstrumentRef] = {}
+    for ref in refs:
+        if ref.asset_type != AssetType.ETF:
+            raise typer.BadParameter("Only ETF instruments are supported for factor derivation.")
+        prefix = {"SSE": "sh", "SZSE": "sz"}.get(ref.exchange.value)
+        if prefix is None:
+            raise typer.BadParameter(
+                f"ETF factor derivation does not support {ref.exchange.value}."
+            )
+        ref_by_code[f"{prefix}{ref.local_code}"] = ref
+
+    stable_ids: dict[str, str] = {
+        symbol: repository.resolve_instrument(ref, None, None, None, False)
+        for symbol, ref in ref_by_code.items()
+    }
+
+    import akshare as ak
+
+    def tencent_rows(adjust: str) -> list[dict[str, Any]]:
+        all_rows: list[dict[str, Any]] = []
+        for symbol in sorted(ref_by_code):
+            socket.setdefaulttimeout(get_settings().provider_timeout_seconds)
+            frame = ak.stock_zh_a_hist_tx(
+                symbol=symbol,
+                start_date=checked_start.strftime("%Y%m%d"),
+                end_date=checked_end.strftime("%Y%m%d"),
+                adjust=adjust,
+            )
+            all_rows.extend({
+                **row,
+                "instrument_id": stable_ids[symbol],
+                "exchange": ref_by_code[symbol].exchange.value,
+                "asset_type": ref_by_code[symbol].asset_type.value,
+            } for row in frame.to_dict(orient="records"))
+            time.sleep(get_settings().provider_rate_limit_seconds)
+        return all_rows
+
+    raw_rows = tencent_rows("")
+    adjusted_rows = tencent_rows(adjust=factor_type)
+    if not raw_rows or not adjusted_rows:
+        raise typer.BadParameter("Tencent returned no bars for the requested window.")
+
+    def to_table(rows: list[dict[str, Any]], schema: pa.Schema) -> pa.Table:
+        normalized = [{
+            "instrument_id": row["instrument_id"], "exchange": row["exchange"],
+            "asset_type": row["asset_type"],
+            "trade_date": _parse_date(str(row["date"]), "--start-date"),
+            "open": quantize_price(Decimal(str(row["open"]))),
+            "high": quantize_price(Decimal(str(row["high"]))),
+            "low": quantize_price(Decimal(str(row["low"]))),
+            "close": quantize_price(Decimal(str(row["close"]))),
+            "prev_close": None, "volume": int(row["volume"]),
+            "turnover": quantize_price(Decimal(str(row["amount"]))),
+            "source": "tencent",
+            "ingested_at_utc": datetime.now(UTC),
+        } for row in rows]
+        return pa.Table.from_pylist(normalized, schema=schema)
+
+    factor_table = infer_adjustment_factors(
+        to_table(raw_rows, schema_for(DatasetName.DAILY_BARS)),
+        to_table(adjusted_rows, schema_for(DatasetName.DAILY_BARS)),
+        factor_type=cast(Literal["qfq", "hfq"], factor_type),
+    )
+    fingerprint = content_fingerprint(factor_table.to_pylist())
+    quality = validate_table(DatasetName.ADJUSTMENT_FACTORS, factor_table, fingerprint)
+    manifest = publisher.publish(
+        dataset=DatasetName.ADJUSTMENT_FACTORS,
+        table=factor_table,
+        quality_report=quality,
+        sources=("tencent-derived",),
+        source_query_window={
+            "daily_version": daily_version,
+            "start_date": start_date,
+            "end_date": end_date,
+            "factor_type": factor_type,
         },
         producer_git_sha=daily_manifest.producer_git_sha,
         producer_code_hash=daily_manifest.producer_code_hash,

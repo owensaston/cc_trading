@@ -125,6 +125,15 @@ $env:QUANT_E2E_PASSWORD = "<local password>"
   The fixture's published `dataset_versions` rows remain in PostgreSQL by design
   (immutable published versions cannot be deleted) and are visible only in the
   data-center version list.
+- Market-state boundaries are closed by rule derivation (ADR-0006):
+  `quant-data derive-market-state` computes `price_limits` (cn-2024-v1 board
+  table, 0.01 CNY tick) and `trading_status` (locked calendar ∩ listing window,
+  missing bars = suspended) into the gold layer, and `quant-data derive-etf-factors`
+  infers ETF adjustment factors from Tencent adjusted closes. Real-data snapshots
+  are six-member again: price-limit rejections and suspension retention are
+  active in real backtests (verified: a 2024 SMA run on 600000.SSE produced one
+  limit rejection). ETF instruments are synthesized into the instruments member
+  with `source=derived-listing` since AKShare publishes only equities.
 - Two M2-era defects were fixed forward: the dataset-version immutable trigger
   returned `NEW` inside a `BEFORE DELETE` hook (silently blocking deletion of
   quarantined rows; migration `20260804_0006` returns `OLD`), and Bronze

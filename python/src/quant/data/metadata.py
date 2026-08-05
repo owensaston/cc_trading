@@ -209,6 +209,8 @@ class MetadataRepository(Protocol):
         is_st: bool,
     ) -> str: ...
 
+    def identifier_for(self, instrument_id: str) -> dict[str, object] | None: ...
+
     def find_by_fingerprint(self, dataset: str, fingerprint: str) -> DatasetManifest | None: ...
 
     def find_by_publication(
@@ -289,6 +291,10 @@ class InMemoryMetadataRepository:
             return reference.instrument_id
         key = (reference.exchange.value, reference.local_code, reference.asset_type.value)
         return self._instruments.setdefault(key, str(uuid7()))
+
+    def identifier_for(self, instrument_id: str) -> dict[str, object] | None:
+        del instrument_id
+        return None
 
     def find_by_fingerprint(self, dataset: str, fingerprint: str) -> DatasetManifest | None:
         return next(
@@ -482,6 +488,28 @@ class SqlAlchemyMetadataRepository:  # pragma: no cover - PostgreSQL integration
                 )
             )
             return instrument_id
+
+    def identifier_for(self, instrument_id: str) -> dict[str, object] | None:
+        with self.engine.connect() as connection:
+            row = connection.execute(
+                select(
+                    instruments_table.c.asset_type,
+                    instruments_table.c.is_st,
+                    instruments_table.c.listed_date,
+                    instruments_table.c.delisted_date,
+                    instrument_identifiers_table.c.exchange,
+                    instrument_identifiers_table.c.local_code,
+                )
+                .select_from(instruments_table)
+                .join(
+                    instrument_identifiers_table,
+                    instrument_identifiers_table.c.instrument_id
+                    == instruments_table.c.instrument_id,
+                )
+                .where(instruments_table.c.instrument_id == instrument_id)
+                .order_by(instrument_identifiers_table.c.valid_from.asc().nulls_first())
+            ).mappings().first()
+        return dict(row) if row is not None else None
 
     def find_by_fingerprint(self, dataset: str, fingerprint: str) -> DatasetManifest | None:
         with self.engine.connect() as connection:
