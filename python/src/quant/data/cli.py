@@ -38,6 +38,7 @@ from quant.data.pipeline import DataIngestionService
 from quant.data.provider_timeout import run_with_hard_timeout
 from quant.data.providers import AkshareProvider, TushareProvider
 from quant.data.quality import validate_table
+from quant.data.reconciliation import reconcile_versions
 from quant.data.schemas import schema_for
 from quant.data.segmented_collection import SegmentedCollector
 from quant.data.snapshots import DataSnapshotService
@@ -46,6 +47,32 @@ from quant.data.storage import DataLakePublisher
 app = typer.Typer(help="Collect, validate, publish and verify market-data versions.")
 snapshot_app = typer.Typer(help="Create and inspect immutable backtest data snapshots.")
 app.add_typer(snapshot_app, name="snapshot")
+
+
+@app.command("reconcile")
+def reconcile_command(
+    dataset: Annotated[DatasetName, typer.Option("--dataset")],
+    primary_version: Annotated[str, typer.Option("--primary-version")],
+    secondary_version: Annotated[str, typer.Option("--secondary-version")],
+    start_date: Annotated[str, typer.Option("--start-date")],
+    end_date: Annotated[str, typer.Option("--end-date")],
+) -> None:
+    """Compare two immutable provider versions using exact normalized values."""
+
+    settings, repository, _ = _runtime()
+    report = reconcile_versions(
+        settings.local_data_root,
+        repository,
+        dataset=dataset,
+        primary_version_id=primary_version,
+        secondary_version_id=secondary_version,
+        start_date=_parse_date(start_date, "--start-date"),
+        end_date=_parse_date(end_date, "--end-date"),
+    )
+    repository.save_reconciliation(report)
+    typer.echo(report.model_dump_json(indent=2))
+    if report.status == "blocked":
+        raise typer.Exit(code=2)
 
 
 @app.command("register-m3-fixture")

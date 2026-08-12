@@ -3,6 +3,7 @@ import * as echarts from "echarts";
 import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api, archiveKey, idempotent, replayKey, type ArchiveAttempt, type Experiment, type ReplayRecord } from "../api";
+import { artifactLabel, factLabel, formatMetricValue, metricLabel, uiLabel } from "../utils/labels";
 
 const route = useRoute();
 const router = useRouter();
@@ -87,21 +88,21 @@ onBeforeUnmount(() => chart?.dispose());
   </section>
   <p v-if="actionError" class="error">{{ actionError }}</p>
   <div v-if="experiment" class="grid grid-4">
-    <article v-for="(value, key) in experiment.metrics" :key="key" class="metric"><label>{{ key }}</label><strong style="font-size:18px">{{ value }}</strong></article>
+    <article v-for="(value, key) in experiment.metrics" :key="key" class="metric"><label>{{ metricLabel(key) }}</label><strong style="font-size:18px">{{ formatMetricValue(key, value) }}</strong></article>
   </div>
   <div class="spacer" />
   <div class="panel">
-    <div class="section-title"><h3>策略净值 vs 510300 ETF代理</h3><span>NORMALIZED · 1.0</span></div>
+    <div class="section-title"><h3>策略净值 vs 510300 ETF代理</h3><span>归一化 · 1.0</span></div>
     <div ref="host" class="chart" />
   </div>
   <div class="spacer" />
   <div v-if="experiment" class="panel">
-    <div class="section-title"><h3>复现信息</h3><span>ENVIRONMENT LOCK</span></div>
+    <div class="section-title"><h3>复现信息</h3><span>环境锁定</span></div>
     <div class="grid grid-4">
-      <article class="metric"><label>ENGINE VERSION</label><strong>{{ experiment.engine_version || "unknown" }}</strong></article>
-      <article class="metric"><label>GIT SHA</label><strong>{{ experiment.producer_git_sha || "unknown" }}</strong></article>
-      <article class="metric"><label>CODE HASH</label><strong>{{ (experiment.producer_code_hash || "unknown").slice(0, 24) }}…</strong></article>
-      <article class="metric"><label>ENV LOCK</label><strong>{{ (experiment.environment_lock_sha256 || "unknown").slice(0, 24) }}…</strong></article>
+      <article class="metric"><label>引擎版本</label><strong>{{ experiment.engine_version || "未知" }}</strong></article>
+      <article class="metric"><label>Git 提交</label><strong>{{ experiment.producer_git_sha || "未知" }}</strong></article>
+      <article class="metric"><label>代码哈希</label><strong>{{ (experiment.producer_code_hash || "unknown").slice(0, 24) }}…</strong></article>
+      <article class="metric"><label>环境锁定哈希</label><strong>{{ (experiment.environment_lock_sha256 || "unknown").slice(0, 24) }}…</strong></article>
     </div>
     <div v-if="replays.length" class="table-wrap" style="margin-top:16px">
       <table>
@@ -111,20 +112,20 @@ onBeforeUnmount(() => chart?.dispose());
             <td>{{ replay.ran_at_utc }}</td>
             <td>{{ replay.engine_version }}</td>
             <td>{{ replay.replay_hash.slice(0, 16) }}…</td>
-            <td><span :class="['tag', replay.hash_matched ? 'completed' : 'failed']">{{ replay.hash_matched ? "MATCHED" : "MISMATCH" }}</span></td>
+            <td><span :class="['tag', replay.hash_matched ? 'completed' : 'failed']">{{ replay.hash_matched ? "匹配" : "不匹配" }}</span></td>
           </tr>
         </tbody>
       </table>
     </div>
     <p v-else style="color:var(--muted);font-size:12px;margin-top:14px">尚无重放记录 — 点击「重放验证」从不可变请求与策略版本重新执行引擎并比对确定性哈希。</p>
-    <p v-if="attempts.length" style="color:var(--muted);font-size:12px;margin-top:10px">最近归档尝试：{{ attempts[0].status }} @ {{ attempts[0].target }}</p>
+    <p v-if="attempts.length" style="color:var(--muted);font-size:12px;margin-top:10px">最近归档尝试：{{ uiLabel(attempts[0].status) }} @ {{ attempts[0].target }}</p>
   </div>
   <div class="spacer" />
   <div class="panel">
-    <div class="tabs"><button v-for="name in tabs" :key="name" :class="{ active: tab === name }" @click="tab = name; loadTab()">{{ name }}</button></div>
+    <div class="tabs"><button v-for="name in tabs" :key="name" :class="{ active: tab === name }" @click="tab = name; loadTab()">{{ artifactLabel(name) }}</button></div>
     <div class="table-wrap">
       <table v-if="rows.length">
-        <thead><tr><th v-for="(_, key) in rows[0]" :key="key">{{ key }}</th></tr></thead>
+        <thead><tr><th v-for="(_, key) in rows[0]" :key="key">{{ factLabel(key) }}</th></tr></thead>
         <tbody><tr v-for="(row, index) in rows" :key="index"><td v-for="(value, key) in row" :key="key">{{ value }}</td></tr></tbody>
       </table>
       <div v-else class="empty">当前明细为空</div>

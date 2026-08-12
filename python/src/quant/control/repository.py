@@ -61,6 +61,14 @@ class InMemoryControlRepository:
         self.portfolio_allocations: list[dict[str, Any]] = []
         self.portfolio_risk_events: list[dict[str, Any]] = []
         self.snapshots: dict[str, dict[str, Any]] = {}
+        self.paper_accounts: dict[str, dict[str, Any]] = {}
+        self.paper_account_snapshots: list[dict[str, Any]] = []
+        self.paper_positions: list[dict[str, Any]] = []
+        self.paper_orders: list[dict[str, Any]] = []
+        self.paper_fills: list[dict[str, Any]] = []
+        self.paper_ledger_entries: list[dict[str, Any]] = []
+        self.paper_reconciliations: list[dict[str, Any]] = []
+        self.paper_run_schedules: dict[str, dict[str, Any]] = {}
         self.worker_heartbeats: dict[str, dict[str, Any]] = {}
         self._event_id = 0
         self._lock = RLock()
@@ -308,6 +316,130 @@ class InMemoryControlRepository:
         }
         self.portfolios[portfolio_id] = row
         return deepcopy(row)
+
+    def get_or_create_paper_account(self, owner_id: str) -> dict[str, Any]:
+        existing = next(
+            (row for row in self.paper_accounts.values() if row["owner_id"] == owner_id), None
+        )
+        if existing is not None:
+            return deepcopy(existing)
+        now = utcnow()
+        account_id = str(uuid7())
+        row = {
+            "account_id": account_id,
+            "owner_id": owner_id,
+            "status": "active",
+            "portfolio_id": None,
+            "initial_cash": "200000.0000",
+            "cash": "200000.0000",
+            "available_cash": "200000.0000",
+            "current_trade_date": None,
+            "created_at_utc": now,
+            "updated_at_utc": now,
+        }
+        self.paper_accounts[account_id] = row
+        self.paper_run_schedules[account_id] = {
+            "account_id": account_id,
+            "enabled": False,
+            "run_time": "16:30",
+            "timezone": "Asia/Shanghai",
+            "last_scheduled_trade_date": None,
+            "updated_at_utc": now,
+        }
+        return deepcopy(row)
+
+    def get_paper_account(self, owner_id: str, account_id: str) -> dict[str, Any] | None:
+        row = self.paper_accounts.get(account_id)
+        return deepcopy(row) if row and row["owner_id"] == owner_id else None
+
+    def paper_account_for_portfolio(
+        self, owner_id: str, portfolio_id: str
+    ) -> dict[str, Any] | None:
+        row = next(
+            (
+                item
+                for item in self.paper_accounts.values()
+                if item["owner_id"] == owner_id and item.get("portfolio_id") == portfolio_id
+            ),
+            None,
+        )
+        return deepcopy(row) if row else None
+
+    def bind_paper_account(self, owner_id: str, account_id: str, portfolio_id: str) -> dict[str, Any]:
+        row = self.get_paper_account(owner_id, account_id)
+        if row is None:
+            raise KeyError("PAPER_ACCOUNT_NOT_FOUND")
+        if row["portfolio_id"] not in (None, portfolio_id):
+            raise ValueError("PAPER_ACCOUNT_ALREADY_BOUND")
+        for account in self.paper_accounts.values():
+            if account["owner_id"] == owner_id and account["status"] == "active" and account["portfolio_id"] == portfolio_id and account["account_id"] != account_id:
+                raise ValueError("PAPER_PORTFOLIO_ALREADY_BOUND")
+        row["portfolio_id"] = portfolio_id
+        row["updated_at_utc"] = utcnow()
+        self.paper_accounts[account_id] = row
+        return deepcopy(row)
+
+    def list_paper_facts(self, owner_id: str, account_id: str, fact: str) -> list[dict[str, Any]]:
+        if self.get_paper_account(owner_id, account_id) is None:
+            return []
+        values = getattr(self, f"paper_{fact}", [])
+        rows = [deepcopy(row) for row in values if row.get("account_id") == account_id]
+        rows.sort(key=lambda item: (str(item.get("trade_date") or ""), str(item.get("created_at_utc") or "")), reverse=True)
+        return rows
+
+    def get_paper_schedule(self, owner_id: str, account_id: str) -> dict[str, Any] | None:
+        if self.get_paper_account(owner_id, account_id) is None:
+            return None
+        row = self.paper_run_schedules.get(account_id)
+        return deepcopy(row) if row else None
+
+    def update_paper_schedule(self, owner_id: str, account_id: str, values: dict[str, Any]) -> dict[str, Any]:
+        if self.get_paper_account(owner_id, account_id) is None:
+            raise KeyError("PAPER_ACCOUNT_NOT_FOUND")
+        row = self.paper_run_schedules.setdefault(
+            account_id,
+            {"account_id": account_id, "enabled": False, "run_time": "16:30", "timezone": "Asia/Shanghai"},
+        )
+        row.update(values, updated_at_utc=utcnow())
+        return deepcopy(row)
+
+    def save_paper_facts(
+        self,
+        owner_id: str,
+        account_id: str,
+        *,
+        account_update: dict[str, Any],
+        snapshots: list[dict[str, Any]],
+        positions: list[dict[str, Any]],
+        orders: list[dict[str, Any]],
+        fills: list[dict[str, Any]],
+        ledger_entries: list[dict[str, Any]],
+        reconciliation: dict[str, Any],
+    ) -> None:
+        if self.get_paper_account(owner_id, account_id) is None:
+            raise KeyError("PAPER_ACCOUNT_NOT_FOUND")
+        if any(row["account_id"] == account_id and row["trade_date"] == reconciliation["trade_date"] for row in self.paper_reconciliations):
+            raise ValueError("PAPER_DAY_ALREADY_RECONCILED")
+        self.paper_account_snapshots.extend(deepcopy(snapshots))
+        self.paper_positions.extend(deepcopy(positions))
+        self.paper_orders.extend(deepcopy(orders))
+        self.paper_fills.extend(deepcopy(fills))
+        self.paper_ledger_entries.extend(deepcopy(ledger_entries))
+        self.paper_reconciliations.append(deepcopy(reconciliation))
+        self.paper_accounts[account_id].update(deepcopy(account_update), updated_at_utc=utcnow())
+
+    def save_paper_reconciliation(
+        self, owner_id: str, account_id: str, reconciliation: dict[str, Any]
+    ) -> dict[str, Any]:
+        if self.get_paper_account(owner_id, account_id) is None:
+            raise KeyError("PAPER_ACCOUNT_NOT_FOUND")
+        reconciliation = {"account_id": account_id, **reconciliation}
+        self.paper_reconciliations.append(deepcopy(reconciliation))
+        self.paper_accounts[account_id].update(
+            status="active" if reconciliation["status"] == "passed" else "blocked",
+            updated_at_utc=utcnow(),
+        )
+        return deepcopy(reconciliation)
 
     def get_portfolio(self, owner_id: str, portfolio_id: str) -> dict[str, Any] | None:
         row = self.portfolios.get(portfolio_id)
@@ -745,6 +877,7 @@ class InMemoryControlRepository:
             "input_sha256": canonical_hash(payload),
             "output_sha256": None,
             "account_reconciled": payload["mode"] == "shadow",
+            "paper_account_id": payload.get("paper_account_id"),
             "paper_account": {"status": "not_applicable"} if payload["mode"] == "shadow" else {"status": "pending"},
             "created_at_utc": now,
             "updated_at_utc": now,
@@ -850,6 +983,161 @@ class SqlControlRepository(InMemoryControlRepository):  # pragma: no cover
     def ping(self) -> None:
         with self.engine.connect() as connection:
             connection.execute(text("SELECT 1"))
+
+    def get_or_create_paper_account(self, owner_id: str) -> dict[str, Any]:
+        with self.engine.begin() as connection:
+            row = connection.execute(
+                text("SELECT * FROM paper_accounts WHERE owner_id=:owner"), {"owner": owner_id}
+            ).mappings().one_or_none()
+            if row is None:
+                now = utcnow()
+                account_id = str(uuid7())
+                row = connection.execute(
+                    text(
+                        "INSERT INTO paper_accounts(account_id,owner_id,status,initial_cash,cash,available_cash,created_at_utc,updated_at_utc) "
+                        "VALUES(:id,:owner,'active',200000.0000,200000.0000,200000.0000,:now,:now) RETURNING *"
+                    ), {"id": account_id, "owner": owner_id, "now": now}
+                ).mappings().one()
+                connection.execute(
+                    text(
+                        "INSERT INTO paper_run_schedules(account_id,enabled,run_time,timezone,updated_at_utc) "
+                        "VALUES(:account,false,'16:30','Asia/Shanghai',:now)"
+                    ), {"account": account_id, "now": now}
+                )
+            return dict(row)
+
+    def get_paper_account(self, owner_id: str, account_id: str) -> dict[str, Any] | None:
+        with self.engine.connect() as connection:
+            row = connection.execute(
+                text("SELECT * FROM paper_accounts WHERE account_id=:id AND owner_id=:owner"),
+                {"id": account_id, "owner": owner_id},
+            ).mappings().one_or_none()
+        return dict(row) if row else None
+
+    def paper_account_for_portfolio(
+        self, owner_id: str, portfolio_id: str
+    ) -> dict[str, Any] | None:
+        with self.engine.connect() as connection:
+            row = connection.execute(
+                text(
+                    "SELECT * FROM paper_accounts WHERE owner_id=:owner AND portfolio_id=:portfolio "
+                    "AND status IN ('active','blocked')"
+                ),
+                {"owner": owner_id, "portfolio": portfolio_id},
+            ).mappings().one_or_none()
+        return dict(row) if row else None
+
+    def bind_paper_account(self, owner_id: str, account_id: str, portfolio_id: str) -> dict[str, Any]:
+        if self.get_paper_account(owner_id, account_id) is None:
+            raise KeyError("PAPER_ACCOUNT_NOT_FOUND")
+        with self.engine.begin() as connection:
+            existing = connection.execute(
+                text(
+                    "SELECT account_id FROM paper_accounts WHERE owner_id=:owner AND status='active' "
+                    "AND portfolio_id=:portfolio AND account_id<>:account"
+                ), {"owner": owner_id, "portfolio": portfolio_id, "account": account_id}
+            ).first()
+            if existing:
+                raise ValueError("PAPER_PORTFOLIO_ALREADY_BOUND")
+            row = connection.execute(
+                text("UPDATE paper_accounts SET portfolio_id=:portfolio,updated_at_utc=:now WHERE account_id=:account RETURNING *"),
+                {"portfolio": portfolio_id, "account": account_id, "now": utcnow()},
+            ).mappings().one()
+        return dict(row)
+
+    def list_paper_facts(self, owner_id: str, account_id: str, fact: str) -> list[dict[str, Any]]:
+        if self.get_paper_account(owner_id, account_id) is None:
+            return []
+        tables = {
+            "account_snapshots": "paper_account_snapshots",
+            "positions": "paper_positions",
+            "orders": "paper_orders",
+            "fills": "paper_fills",
+            "ledger_entries": "paper_ledger_entries",
+            "reconciliations": "paper_reconciliations",
+        }
+        table = tables.get(fact)
+        if table is None:
+            raise ValueError("PAPER_FACT_NOT_SUPPORTED")
+        with self.engine.connect() as connection:
+            rows = connection.execute(
+                text(f"SELECT * FROM {table} WHERE account_id=:account ORDER BY trade_date DESC"),
+                {"account": account_id},
+            ).mappings()
+            return [dict(row) for row in rows]
+
+    def get_paper_schedule(self, owner_id: str, account_id: str) -> dict[str, Any] | None:
+        if self.get_paper_account(owner_id, account_id) is None:
+            return None
+        with self.engine.connect() as connection:
+            row = connection.execute(
+                text("SELECT * FROM paper_run_schedules WHERE account_id=:account"), {"account": account_id}
+            ).mappings().one_or_none()
+        return dict(row) if row else None
+
+    def update_paper_schedule(self, owner_id: str, account_id: str, values: dict[str, Any]) -> dict[str, Any]:
+        if self.get_paper_account(owner_id, account_id) is None:
+            raise KeyError("PAPER_ACCOUNT_NOT_FOUND")
+        with self.engine.begin() as connection:
+            row = connection.execute(
+                text(
+                    "UPDATE paper_run_schedules SET enabled=:enabled,run_time=:run_time,timezone=:timezone,updated_at_utc=:now "
+                    "WHERE account_id=:account RETURNING *"
+                ), {**values, "account": account_id, "now": utcnow()}
+            ).mappings().one()
+        return dict(row)
+
+    def save_paper_facts(
+        self, owner_id: str, account_id: str, *, account_update: dict[str, Any],
+        snapshots: list[dict[str, Any]], positions: list[dict[str, Any]], orders: list[dict[str, Any]],
+        fills: list[dict[str, Any]], ledger_entries: list[dict[str, Any]], reconciliation: dict[str, Any],
+    ) -> None:
+        if self.get_paper_account(owner_id, account_id) is None:
+            raise KeyError("PAPER_ACCOUNT_NOT_FOUND")
+        with self.engine.begin() as connection:
+            duplicate = connection.execute(
+                text("SELECT 1 FROM paper_reconciliations WHERE account_id=:account AND trade_date=:date"),
+                {"account": account_id, "date": reconciliation["trade_date"]},
+            ).first()
+            if duplicate:
+                raise ValueError("PAPER_DAY_ALREADY_RECONCILED")
+            for row in snapshots:
+                connection.execute(text("INSERT INTO paper_account_snapshots(account_id,trade_date,cash,market_value,total_equity,available_cash,input_sha256,output_sha256,created_at_utc) VALUES(:account,:date,:cash,:market,:equity,:available,:input,:output,:now)"), {**row, "account": account_id, "now": utcnow()})
+            for row in positions:
+                connection.execute(text("INSERT INTO paper_positions(account_id,trade_date,instrument_id,total_quantity,sellable_quantity,acquired_today,market_price,market_value) VALUES(:account,:date,:instrument_id,:total_quantity,:sellable_quantity,:acquired_today,:market_price,:market_value)"), {**row, "account": account_id})
+            for row in orders:
+                connection.execute(text("INSERT INTO paper_orders(order_id,account_id,portfolio_run_id,instrument_id,side,quantity,filled_quantity,trade_date,status,terminal_code) VALUES(:order_id,:account,:portfolio_run_id,:instrument_id,:side,:quantity,:filled_quantity,:trade_date,:status,:terminal_code)"), {**row, "account": account_id})
+            for row in fills:
+                connection.execute(text("INSERT INTO paper_fills(fill_id,order_id,account_id,portfolio_run_id,instrument_id,side,quantity,price,notional,commission,stamp_tax,transfer_fee,trade_date) VALUES(:fill_id,:order_id,:account,:portfolio_run_id,:instrument_id,:side,:quantity,:price,:notional,:commission,:stamp_tax,:transfer_fee,:trade_date)"), {**row, "account": account_id})
+            for row in ledger_entries:
+                connection.execute(text("INSERT INTO paper_ledger_entries(entry_id,account_id,portfolio_run_id,trade_date,instrument_id,code,cash_delta,quantity_delta) VALUES(:entry_id,:account,:portfolio_run_id,:trade_date,:instrument_id,:code,:cash_delta,:quantity_delta)"), {**row, "account": account_id})
+            connection.execute(text("INSERT INTO paper_reconciliations(reconciliation_id,account_id,portfolio_run_id,trade_date,status,expected_cash,actual_cash,cash_difference,position_difference_count,details,result_sha256,created_at_utc) VALUES(:reconciliation_id,:account,:portfolio_run_id,:trade_date,:status,:expected_cash,:actual_cash,:cash_difference,:position_difference_count,CAST(:details AS json),:result_sha256,:now)"), {**reconciliation, "account": account_id, "details": json.dumps(reconciliation.get("details", {})), "now": utcnow()})
+            connection.execute(text("UPDATE paper_accounts SET portfolio_id=COALESCE(portfolio_id,:portfolio_id),status=:status,cash=:cash,available_cash=:available_cash,current_trade_date=:current_trade_date,updated_at_utc=:now WHERE account_id=:account"), {**account_update, "account": account_id, "now": utcnow()})
+
+    def save_paper_reconciliation(
+        self, owner_id: str, account_id: str, reconciliation: dict[str, Any]
+    ) -> dict[str, Any]:
+        if self.get_paper_account(owner_id, account_id) is None:
+            raise KeyError("PAPER_ACCOUNT_NOT_FOUND")
+        with self.engine.begin() as connection:
+            row = connection.execute(
+                text(
+                    "INSERT INTO paper_reconciliations(reconciliation_id,account_id,portfolio_run_id,trade_date,status,expected_cash,actual_cash,cash_difference,position_difference_count,details,result_sha256,created_at_utc) "
+                    "VALUES(:reconciliation_id,:account,:portfolio_run_id,:trade_date,:status,:expected_cash,:actual_cash,:cash_difference,:position_difference_count,CAST(:details AS json),:result_sha256,:now) RETURNING *"
+                ),
+                {**reconciliation, "account": account_id, "details": json.dumps(reconciliation.get("details", {})), "now": utcnow()},
+            ).mappings().one()
+            connection.execute(
+                text(
+                    "UPDATE paper_accounts SET status=:status,updated_at_utc=:now WHERE account_id=:account"
+                ),
+                {
+                    "status": "active" if reconciliation["status"] == "passed" else "blocked",
+                    "account": account_id,
+                    "now": utcnow(),
+                },
+            )
+        return dict(row)
 
     def bootstrap_admin(self, username: str, password_hash: str) -> str:
         user_id = str(uuid7())
@@ -1390,7 +1678,8 @@ class SqlControlRepository(InMemoryControlRepository):  # pragma: no cover
                 connection.execute(
                     text(
                         "INSERT INTO portfolio_members(portfolio_version_id,strategy_version_id,mode,target_weight,"
-                        "min_weight,max_weight,required) VALUES(:version,:strategy,:mode,:target,:minimum,:maximum,:required)"
+                        "min_weight,max_weight,required,source_experiment_id,data_snapshot_id,target_artifact_sha256) "
+                        "VALUES(:version,:strategy,:mode,:target,:minimum,:maximum,:required,:experiment,:snapshot,:artifact)"
                     ),
                     {
                         "version": version.portfolio_version_id,
@@ -1400,6 +1689,9 @@ class SqlControlRepository(InMemoryControlRepository):  # pragma: no cover
                         "minimum": member["min_weight"],
                         "maximum": member["max_weight"],
                         "required": member["required"],
+                        "experiment": member.get("source_experiment_id"),
+                        "snapshot": member.get("data_snapshot_id"),
+                        "artifact": member.get("target_artifact_sha256"),
                     },
                 )
             connection.execute(
@@ -1455,8 +1747,8 @@ class SqlControlRepository(InMemoryControlRepository):  # pragma: no cover
                 text(
                     "INSERT INTO portfolio_runs(portfolio_run_id,portfolio_id,portfolio_version_id,task_id,data_snapshot_id,"
                     "mode,start_date,end_date,random_seed,status,risk_decision,block_reason,input_sha256,output_sha256,"
-                    "account_reconciled,paper_account,created_at_utc,updated_at_utc) VALUES(:run,:portfolio,:version,:task,"
-                    ":snapshot,:mode,:start,:end,:seed,'queued','pending',NULL,:input,NULL,:reconciled,CAST(:account AS json),:now,:now) "
+                    "account_reconciled,paper_account,paper_account_id,created_at_utc,updated_at_utc) VALUES(:run,:portfolio,:version,:task,"
+                    ":snapshot,:mode,:start,:end,:seed,'queued','pending',NULL,:input,NULL,:reconciled,CAST(:account AS json),:account_id,:now,:now) "
                     "ON CONFLICT (task_id) DO NOTHING RETURNING *"
                 ),
                 {
@@ -1464,7 +1756,7 @@ class SqlControlRepository(InMemoryControlRepository):  # pragma: no cover
                     "task": task_id, "snapshot": payload["data_snapshot_id"], "mode": payload["mode"],
                     "start": payload["start_date"], "end": payload["end_date"], "seed": payload.get("random_seed", 42),
                     "input": canonical_hash(payload), "reconciled": payload["mode"] == "shadow",
-                    "account": json.dumps({"status": "not_applicable"} if payload["mode"] == "shadow" else {"status": "pending"}), "now": now,
+                    "account": json.dumps({"status": "not_applicable"} if payload["mode"] == "shadow" else {"status": "pending"}), "account_id": payload.get("paper_account_id"), "now": now,
                 },
             ).mappings().one_or_none()
             if inserted is None:
@@ -1779,7 +2071,8 @@ class SqlControlRepository(InMemoryControlRepository):  # pragma: no cover
                 dict(row)
                 for row in connection.execute(
                     text(
-                        "SELECT data_snapshot_id,status,start_date,end_date,created_at_utc,manifest "
+                        "SELECT data_snapshot_id,status,start_date,end_date,created_at_utc,manifest,quality_status,"
+                        "reconciliation_status,critical_conflict_count,warning_count,quality_report_hash "
                         "FROM data_snapshots WHERE status='published' ORDER BY created_at_utc DESC LIMIT 200"
                     )
                 ).mappings()

@@ -9,5 +9,6 @@
 | [0005](0005-optional-market-state-in-backtest.md) | Accepted | 回测门户市场状态数据集可选化：缺失时无停牌/涨跌停约束，真实数据快照可直接回测 |
 | [0006](0006-derived-market-state-and-etf-factors.md) | Accepted | 涨跌停/停牌为规则派生（cn-2024-v1），ETF 复权因子由腾讯同源逆推，真实快照恢复六成员约束 |
 | [0007](0007-strategy-lifecycle-and-portfolio-orchestration.md) | Accepted | 策略版本生命周期、不可变组合版本、确定性组合编排与 C++ 执行边界 |
+| [0008](0008-paper-account-and-data-quality.md) | Accepted | 单一 Paper 账户事实、C++ 执行边界与数据质量发布阻断 |
 
 新增 ADR 使用四位递增编号。状态可为 `Proposed`、`Accepted`、`Superseded` 或 `Rejected`；已接受 ADR 不删除，由后续 ADR 显式替代。

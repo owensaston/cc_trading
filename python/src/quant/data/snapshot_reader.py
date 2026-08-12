@@ -97,6 +97,28 @@ class SnapshotMarketReader:
             raise SnapshotReadError(
                 "SNAPSHOT_INTEGRITY_FAILED", f"Snapshot is missing datasets: {missing}."
             )
+        for member in self.manifest.members:
+            member_path = _member_path(self.root, member.manifest_relative_path)
+            try:
+                member_manifest = json.loads(member_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as error:
+                raise SnapshotReadError(
+                    "SNAPSHOT_INTEGRITY_FAILED",
+                    f"Dataset manifest is unreadable for {member.dataset.value}.",
+                ) from error
+            if sha256_file(member_path) != member.manifest_sha256:
+                raise SnapshotReadError(
+                    "SNAPSHOT_INTEGRITY_FAILED",
+                    f"Dataset manifest hash mismatch for {member.dataset.value}.",
+                )
+            for item in member_manifest.get("files", []):
+                file = PublishedFile.model_validate(item)
+                path = _member_path(self.root, file.relative_path)
+                if not path.is_file() or sha256_file(path) != file.sha256:
+                    raise SnapshotReadError(
+                        "SNAPSHOT_INTEGRITY_FAILED",
+                        f"Data file hash mismatch for {file.relative_path}.",
+                    )
 
     def instrument(self, instrument_id: str) -> dict[str, Any] | None:
         table = self._instruments()

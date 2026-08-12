@@ -1,6 +1,6 @@
 # M6：Strategy Lifecycle & Multi-Strategy Portfolio
 
-- 状态：`Proposed for implementation`
+- 状态：`Implemented baseline`
 - 适用范围：现有单用户、A 股、日频研究与模拟交易平台
 - 设计日期：2026-08-12
 - 依赖：M2 数据快照、M3 确定性回测核心、M4 控制面与 Worker、M5 实验复现
@@ -30,6 +30,7 @@ M6 完成后，系统应能完成以下闭环：
 - 多策略组合输出的仍然是 `TargetPortfolio`，不是订单；订单、撮合、资金和 T+1 继续由现有引擎负责。
 - `Paper` 使用现有规划中的 20 万元单模拟账户；`Shadow` 只记录假设组合，不改变账户。
 - 所有运行都锁定 `strategy_version_id`、`portfolio_version_id`、`data_snapshot_id` 和规则版本。
+- 回测和重放任务完成后，任务详情可以从当前任务关联的实验产物读取策略交易点位；不读取“最新实验”。
 
 ### 1.2 不在 M6
 
@@ -47,6 +48,7 @@ M6 完成后，系统应能完成以下闭环：
 4. **确定性编排**：相同输入、相同快照和相同规则版本必须得到相同的组合目标、风险决定和结果哈希。
 5. **失败关闭**：数据质量、账户核对、策略输出、组合风控或产物校验失败时，不生成新订单；允许生成明确的阻断报告。
 6. **AI 只做研究助手**：未来 AI 可以提交假设或候选版本，但候选版本必须经过同一回测、评估和审批流程。
+7. **展示不改变事实**：K 线上的信号、成交和拒单标记是实验订单/成交/拒单产物的投影；Web 只格式化十进制字符串，不重算收益或改变撮合语义。
 
 ## 3. 领域模型
 
@@ -332,6 +334,9 @@ final_cash = C_0 + sum_s W_s * c_s
 | `portfolio_risk_events` | run、scope、code、severity、decision、details | 只插入；保留阻断和调整原因 |
 | `paper_accounts` | account、owner、initial cash、currency、status、portfolio_id | M6 单账户唯一；账户事实不放 Redis |
 
+本阶段新增迁移 `20260812_0010_paper_account.py` 和
+`20260812_0011_data_quality.py`，分别落库 Paper 账户事实与数据质量对账结果。
+
 `strategy_versions` 增加可选血缘字段；现有 `strategy_versions_immutable` 和 `experiments_immutable` 触发器扩展到新完成态记录。生命周期当前投影可以更新，但每次更新必须在同一事务中写入事件。
 
 ### 7.2 Parquet 产物
@@ -581,6 +586,8 @@ sequenceDiagram
 - 异步任务可通过既有任务详情和 SSE 恢复；任务完成前不展示为完成运行。
 - Web 展示“策略版本 + 组合版本 + 数据快照 + 运行模式”，不把 Shadow 或 Paper 标记为 Live。
 - `LIVE`、真实券商和任意外部下单请求均返回 `LIVE_EXECUTION_NOT_SUPPORTED`。
+- 回测/重放任务详情展示当前实验的交易点位：信号日、T+1 成交日、拒单原因和基于持仓
+  证据的开仓/加仓/减仓/平仓标签；组合运行不复用单策略点位。
 
 ## 12. 实施切分
 

@@ -27,8 +27,8 @@ describe("CandleChart", () => {
       props: {
         candles,
         markers: [
-          { trade_date: "2024-01-02", kind: "order", label: "order BUY" },
-          { trade_date: "2024-01-03", kind: "fill", label: "fill BUY" },
+          { trade_date: "2024-01-02", event_type: "signal", side: "buy", action: "buy", label: "信号日 · 买入" },
+          { trade_date: "2024-01-03", event_type: "execution", side: "buy", action: "open", price: "4.1500", quantity: 100, label: "成交日 · 开仓" },
         ],
       },
     });

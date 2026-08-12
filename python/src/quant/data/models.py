@@ -333,3 +333,42 @@ class DataSnapshotManifest(BaseModel):
     members: tuple[SnapshotMember, ...]
     survivorship_bias_status: Literal["unresolved", "resolved"] = "unresolved"
     warnings: tuple[str, ...] = ()
+    quality_status: Literal["unknown", "passed", "warning", "blocked"] = "unknown"
+    reconciliation_status: Literal["unknown", "passed", "warning", "blocked"] = "unknown"
+    critical_conflict_count: int = 0
+    warning_count: int = 0
+    quality_report_hash: str | None = None
+
+
+class DataReconciliationFinding(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    finding_id: str
+    reconciliation_id: str
+    row_key: str
+    field: str
+    severity: Literal["critical", "warning"]
+    primary_value: str | None = None
+    secondary_value: str | None = None
+    message: str
+
+
+class DataReconciliationRun(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    reconciliation_id: str
+    dataset: DatasetName
+    start_date: date
+    end_date: date
+    primary_version_id: str
+    secondary_version_id: str
+    primary_manifest_sha256: str
+    secondary_manifest_sha256: str
+    rules_version: str = "exact-decimal-v1"
+    compared_row_count: int = 0
+    critical_conflict_count: int = 0
+    warning_count: int = 0
+    result_sha256: str
+    status: Literal["passed", "blocked", "warning"]
+    created_at_utc: datetime
+    findings: tuple[DataReconciliationFinding, ...] = ()

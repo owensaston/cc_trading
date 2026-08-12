@@ -1,6 +1,7 @@
-# Milestone 6: strategy lifecycle and multi-strategy portfolio
+# Milestone 6: strategy lifecycle, portfolios, Paper account and data quality
 
-M6 closes the research-to-simulation control loop. A strategy version is
+M6 closes the research-to-simulation control loop and establishes the Paper/data
+quality implementation baseline. A strategy version is
 evaluated as an immutable research asset, admitted through an explicit lifecycle
 state machine, and can only enter an immutable portfolio version after the
 server-side eligibility gates pass. Shadow and Paper are supported for local
@@ -36,6 +37,21 @@ simulation; LIVE remains explicitly unavailable.
   existing task/SSE recovery path. No live broker adapter or order submission
   exists.
 
+### Paper account and data quality baseline
+
+- One owner has one active Paper account with fixed initial cash `200000.0000`;
+  account facts, orders, fills, ledger entries and reconciliations are persisted
+  append-only and are not stored in Redis.
+- Paper members bind to a concrete strategy version, completed source experiment,
+  data snapshot and target artifact hash. The Worker never resolves an implicit
+  “latest experiment”.
+- Multi-source reconciliation compares normalized exact values. Critical field
+  conflicts block snapshot release and Paper readiness; non-critical differences
+  remain warnings. Published snapshots are repaired by creating a new version.
+- `GET /api/v1/experiments/{experiment_id}/trade-points` supports completed
+  backtest/replay task detail. It returns signal, T+1 execution and rejection
+  events, including position-based open/add/reduce/close semantics.
+
 ## Web workflow
 
 The Vue workbench is organized as a research control plane:
@@ -50,6 +66,8 @@ The Vue workbench is organized as a research control plane:
    member-eligibility validation before submission.
 5. Portfolio Run shows readiness, mode, hashes, allocations, risk events,
    account reconciliation and analysis availability.
+6. Task Detail shows signal dates, T+1 execution dates, rejection reasons and
+   open/add/reduce/close labels on the matching security's candlestick chart.
 
 The UI is light-first with a dark-mode toggle. Shared status, metric, empty,
 error, lifecycle, gate, audit and weight-editor components live under
@@ -69,6 +87,7 @@ POST /portfolios/{portfolio_id}/runs
 GET  /portfolios/{portfolio_id}/runs/{run_id}
 GET  /portfolios/{portfolio_id}/runs/{run_id}/allocations
 GET  /portfolios/{portfolio_id}/analytics
+GET  /experiments/{experiment_id}/trade-points
 ```
 
 All asynchronous writes return a task reference and use the existing
@@ -84,6 +103,8 @@ include `LIFECYCLE_GATE_FAILED`, `LIFECYCLE_REVISION_CONFLICT`,
   portfolio-version persistence.
 - `20260812_0008_m6_evaluations.py` adds evaluation reports and gate details.
 - `20260812_0009_m6_portfolio_runs.py` adds runs, allocations and risk events.
+- `20260812_0010_paper_account.py` adds Paper account facts and reconciliation.
+- `20260812_0011_data_quality.py` adds data reconciliation and snapshot quality.
 - `quant.worker.service.WorkerService` handles `portfolio_run` tasks and stores
   fail-closed results when required inputs or reconciliation fail.
 - OpenAPI and `web/src/generated/api.d.ts` are generated from the running API
@@ -97,10 +118,10 @@ From the repository root in PowerShell:
 & .\tools\check.ps1
 ```
 
-The M6 implementation has been verified with ruff, strict mypy, Python tests
-and coverage, OpenAPI export, Vue tests/type checking/build, C++/CTest/pybind
-regression and Compose validation. Database integration and browser E2E still
-require the local services and credentials described in `AGENTS.md`.
+Use `npm run check` for the Web type check, unit tests, build and generated API
+type validation. Use `tools/check.ps1` for the full repository gate. Database
+integration and browser E2E still require the local services and credentials
+described in `AGENTS.md`.
 
 ## Known boundaries
 
@@ -109,5 +130,8 @@ require the local services and credentials described in `AGENTS.md`.
 - LIVE is a reserved state only; no path creates an order or calls a broker.
 - Portfolio analytics report `availability` and sample insufficiency rather than
   fabricating zeroes when data is unavailable.
+- Legacy snapshots with `quality_status=unknown` remain readable for research and
+  historical backtests, but cannot satisfy Paper readiness until reconciliation
+  passes.
 - Automatic scheduling, multi-user RBAC and AI strategy generation remain future
   milestones.

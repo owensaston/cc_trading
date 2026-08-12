@@ -196,7 +196,8 @@ BacktestRequest parse_request(const json& value) {
     static const std::set<std::string> allowed_fields{
         "request_schema_version", "data_snapshot_id", "strategy_snapshot", "universe",
         "start_date", "end_date", "execution_rule_version", "fee_version", "slippage",
-        "max_participation_rate", "risk_config", "initial_cash", "random_seed"
+        "max_participation_rate", "risk_config", "initial_cash", "initial_positions",
+        "random_seed"
     };
     for (const auto& [name, ignored] : value.items()) {
         static_cast<void>(ignored);
@@ -247,6 +248,27 @@ BacktestRequest parse_request(const json& value) {
     request.initial_cash = Money::parse(value.at("initial_cash").get<std::string>());
     if (request.initial_cash.raw() <= 0) {
         throw DomainError("INVALID_BACKTEST_REQUEST", "initial_cash must be positive.");
+    }
+    if (value.contains("initial_positions")) {
+        const auto& positions = value.at("initial_positions");
+        if (!positions.is_object()) {
+            throw DomainError("INVALID_BACKTEST_REQUEST", "initial_positions must be an object.");
+        }
+        for (const auto& [instrument, encoded] : positions.items()) {
+            if (instrument.empty() || !encoded.is_object()
+                || !encoded.contains("total") || !encoded.contains("sellable")) {
+                throw DomainError("INVALID_BACKTEST_REQUEST", "Initial position is incomplete.");
+            }
+            Position position{};
+            position.total = encoded.at("total").get<Quantity>();
+            position.sellable = encoded.at("sellable").get<Quantity>();
+            position.acquired_today = encoded.value("acquired_today", Quantity{0});
+            if (position.total < 0 || position.sellable < 0 || position.acquired_today < 0
+                || position.sellable > position.total || position.acquired_today > position.total) {
+                throw DomainError("INVALID_INITIAL_POSITION", "Initial position state is invalid.");
+            }
+            request.initial_positions.emplace(instrument, position);
+        }
     }
     request.max_participation_rate = Rate::parse(
         value.at("max_participation_rate").get<std::string>()

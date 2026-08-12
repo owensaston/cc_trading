@@ -136,6 +136,7 @@ struct BacktestRequest {
     TradingDate start_date{};
     TradingDate end_date{};
     Money initial_cash{};
+    std::map<std::string, Position> initial_positions;
     Rate max_participation_rate{Rate::parse("0.1000000000")};
     Rate buy_slippage{Rate::parse("0.0000000000")};
     Rate sell_slippage{Rate::parse("0.0000000000")};

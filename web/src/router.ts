@@ -10,6 +10,7 @@ const views: Record<string, () => Promise<any>> = {
   PortfolioVersionView: () => import("./views/PortfolioVersionView.vue"), PortfolioRunView: () => import("./views/PortfolioRunView.vue"),
   DataView: () => import("./views/DataView.vue"), MarketView: () => import("./views/MarketView.vue"),
   TasksView: () => import("./views/TasksView.vue"), TaskView: () => import("./views/TaskView.vue"),
+  PaperAccountView: () => import("./views/PaperAccountView.vue"),
 };
 const view = (name: string) => views[name];
 
@@ -30,6 +31,9 @@ export const router = createRouter({ history: createWebHistory(), routes: [
   { path: "/market", component: view("MarketView"), meta: { title: "行情研究" } },
   { path: "/tasks", component: view("TasksView"), meta: { title: "任务中心" } },
   { path: "/tasks/:id", component: view("TaskView"), meta: { title: "任务详情" } },
+  { path: "/paper", component: view("PaperAccountView"), meta: { title: "Paper 账户" } },
+  { path: "/paper/account", redirect: "/paper" },
+  { path: "/paper/account/:section", component: view("PaperAccountView"), meta: { title: "Paper 账户明细" } },
   // M5 compatibility routes.
   { path: "/strategies", redirect: "/research/strategies" },
   { path: "/strategies/:id", redirect: (to) => `/research/strategies/${to.params.id}` },

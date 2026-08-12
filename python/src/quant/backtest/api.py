@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 from collections.abc import Callable
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -84,6 +86,7 @@ class BacktestRequest(BaseModel):
     max_participation_rate: Decimal = Field(gt=0, le=1)
     risk_config: dict[str, Any]
     initial_cash: Decimal = Field(gt=0)
+    initial_positions: dict[str, dict[str, int]] = Field(default_factory=dict)
     random_seed: int = Field(ge=0)
 
     @field_validator("strategy_snapshot")
@@ -101,6 +104,24 @@ class BacktestRequest(BaseModel):
     def _validate_universe(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         if any(not instrument for instrument in value) or len(set(value)) != len(value):
             raise ValueError("universe instruments must be non-empty and unique")
+        return value
+
+    @field_validator("initial_positions")
+    @classmethod
+    def _validate_initial_positions(
+        cls, value: dict[str, dict[str, int]]
+    ) -> dict[str, dict[str, int]]:
+        for instrument, position in value.items():
+            if not instrument or any(
+                not isinstance(position.get(field), int) or position[field] < 0
+                for field in ("total", "sellable")
+            ):
+                raise ValueError("initial position quantities must be non-negative integers")
+            acquired_today = position.get("acquired_today", 0)
+            if not isinstance(acquired_today, int) or acquired_today < 0:
+                raise ValueError("acquired_today must be a non-negative integer")
+            if position["sellable"] > position["total"] or acquired_today > position["total"]:
+                raise ValueError("initial position quantities are inconsistent")
         return value
 
     @field_validator("slippage")
@@ -148,6 +169,35 @@ class BacktestError(RuntimeError):
         self.details = details
 
 
+_NATIVE_DLL_HANDLES: list[object] = []
+_NATIVE_DLL_DIRECTORIES: set[Path] = set()
+
+
+def _prepare_native_dll_search_path() -> None:
+    """Make native Arrow/Parquet DLLs discoverable in isolated Worker processes."""
+
+    if os.name != "nt" or not hasattr(os, "add_dll_directory"):
+        return
+    candidates: set[Path] = set()
+    for entry in [*sys.path, *os.environ.get("PATH", "").split(os.pathsep)]:
+        if not entry:
+            continue
+        try:
+            directory = Path(entry)
+            if directory.is_file():
+                directory = directory.parent
+            if any(directory.glob("_quant_core*.pyd")):
+                candidates.add(directory)
+        except OSError:
+            continue
+    for directory in candidates:
+        if directory in _NATIVE_DLL_DIRECTORIES:
+            continue
+        handle = os.add_dll_directory(str(directory))
+        _NATIVE_DLL_HANDLES.append(handle)
+        _NATIVE_DLL_DIRECTORIES.add(directory)
+
+
 def run(
     request: BacktestRequest,
     strategy: Callable[[StrategyContext], Any] | None = None,
@@ -156,6 +206,7 @@ def run(
     artifact_root: Path,
     progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> BacktestResult:
+    _prepare_native_dll_search_path()
     native = import_module("quant._quant_core")
 
     callback = strategy
@@ -178,8 +229,13 @@ def run(
         return converted
 
     try:
+        request_json = request.model_dump_json()
+        if not request.initial_positions:
+            request_payload = json.loads(request_json)
+            request_payload.pop("initial_positions", None)
+            request_json = json.dumps(request_payload, ensure_ascii=False, separators=(",", ":"))
         arguments = (
-            request.model_dump_json(),
+            request_json,
             str(data_root),
             str(artifact_root),
             native_callback if callback is not None else None,

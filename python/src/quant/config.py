@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     worker_max_attempts: int = Field(default=3, ge=1, le=10)
     task_timeout_seconds: int = Field(default=900, ge=10, le=86_400)
     task_memory_limit_mb: int = Field(default=4096, ge=256, le=65_536)
+    paper_schedule_enabled: bool = False
+    paper_schedule_time: str = Field(default="16:30", pattern=r"^\d{2}:\d{2}$")
+    paper_timezone: str = "Asia/Shanghai"
     sse_heartbeat_seconds: int = Field(default=15, ge=5, le=120)
     login_rate_limit: int = Field(default=5, ge=1, le=1000)
     web_origin: str = "http://127.0.0.1:5173"
@@ -62,6 +65,9 @@ class Settings(BaseSettings):
             "api_port": self.api_port,
             "local_data_root": str(self.local_data_root),
             "artifact_root": str(self.artifact_root),
+            "paper_schedule_enabled": self.paper_schedule_enabled,
+            "paper_schedule_time": self.paper_schedule_time,
+            "paper_timezone": self.paper_timezone,
             "nas_archive_root": (
                 str(self.nas_archive_root) if self.nas_archive_root is not None else "disabled"
             ),

@@ -95,6 +95,7 @@ public:
 class AccountLedger final : public IAccountLedger {
 public:
     explicit AccountLedger(Money initial_cash);
+    AccountLedger(Money initial_cash, const std::map<std::string, Position>& initial_positions);
     void release_t_plus_one() override;
     void apply(const CorporateAction& action) override;
     void book(const Fill& fill) override;

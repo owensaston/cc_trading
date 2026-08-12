@@ -103,9 +103,21 @@ Quantity DailyMatcher::executable_quantity(
     return std::max<Quantity>(0, std::min(order.quantity - order.filled_quantity, cap));
 }
 
-AccountLedger::AccountLedger(Money initial_cash) : cash_(initial_cash) {
+AccountLedger::AccountLedger(Money initial_cash)
+    : AccountLedger(initial_cash, {}) {}
+
+AccountLedger::AccountLedger(
+    Money initial_cash, const std::map<std::string, Position>& initial_positions
+) : cash_(initial_cash), positions_(initial_positions) {
     if (initial_cash.raw() < 0) {
         throw DomainError("INVALID_INITIAL_CASH", "Initial cash cannot be negative.");
+    }
+    for (const auto& [instrument_id, position] : positions_) {
+        if (instrument_id.empty() || position.total < 0 || position.sellable < 0
+            || position.acquired_today < 0 || position.sellable > position.total
+            || position.acquired_today > position.total) {
+            throw DomainError("INVALID_INITIAL_POSITION", "Initial position state is invalid.");
+        }
     }
     entries_.push_back({"ledger-1", 0, "", "INITIAL_CASH", initial_cash, 0});
 }
@@ -334,7 +346,7 @@ BacktestResult BacktestApplicationService::run(const BacktestRequest& request) c
         || request.max_participation_rate.raw() > rate_scale) {
         throw DomainError("INVALID_BACKTEST_REQUEST", "BacktestRequest 1.1 has invalid core fields.");
     }
-    AccountLedger ledger(request.initial_cash);
+    AccountLedger ledger(request.initial_cash, request.initial_positions);
     BacktestResult result{};
     result.experiment_id = "deterministic-pending";
     std::vector<Order> pending;

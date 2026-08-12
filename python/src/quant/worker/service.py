@@ -21,9 +21,11 @@ from typing import Any, cast
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
+from sqlalchemy import text
 from uuid6 import uuid7
 
-from quant.backtest.api import TargetPortfolio, TargetPosition
+from quant.backtest.api import BacktestRequest, TargetPortfolio, TargetPosition
+from quant.backtest.api import run as run_engine
 from quant.config import Settings
 from quant.control.lifecycle import StrategyLifecycleStatus
 from quant.control.repository import (
@@ -32,6 +34,8 @@ from quant.control.repository import (
     canonical_hash,
     utcnow,
 )
+from quant.data.models import DataSnapshotManifest
+from quant.data.snapshot_reader import SnapshotMarketReader, SnapshotReadError
 from quant.data.storage import sha256_file
 from quant.evaluation.service import (
     EvaluationPolicy,
@@ -306,16 +310,44 @@ class WorkerService:
             version = self.repository.get_portfolio_version(task["owner_id"], payload["portfolio_version_id"])
             if portfolio is None or version is None or version["portfolio_id"] != payload["portfolio_id"]:
                 raise ValueError("PORTFOLIO_VERSION_NOT_FOUND")
+            if payload["mode"] == "paper":
+                snapshot_row = self.repository.get_snapshot(payload["data_snapshot_id"])
+                if snapshot_row is None:
+                    raise ValueError("PORTFOLIO_RUN_BLOCKED")
+                try:
+                    raw_manifest = snapshot_row.get("manifest")
+                    manifest = (
+                        DataSnapshotManifest.model_validate_json(raw_manifest)
+                        if isinstance(raw_manifest, str)
+                        else DataSnapshotManifest.model_validate(raw_manifest)
+                    )
+                    SnapshotMarketReader(self.settings.local_data_root, manifest).verify_snapshot()
+                except (SnapshotReadError, ValueError, TypeError) as error:
+                    code = error.code if isinstance(error, SnapshotReadError) else "SNAPSHOT_INTEGRITY_FAILED"
+                    raise ValueError(code) from error
             self.repository.update_task(task_id, status="running", phase="loading_members", progress=10)
             self.repository.add_event(task_id, "task.running", {"phase": "loading_members", "progress": 10})
             sleeves: list[StrategySleeve] = []
+            target_rows_by_member: dict[str, list[dict[str, Any]]] = {}
             for member in version["members"]:
                 strategy_version_id = member["strategy_version_id"]
                 lifecycle = self.repository.get_strategy_lifecycle(task["owner_id"], strategy_version_id)
                 if lifecycle is None:
                     raise ValueError("PORTFOLIO_MEMBER_STRATEGY_NOT_FOUND")
-                experiments, _ = self.repository.list_experiments(task["owner_id"], limit=20, strategy_version_id=strategy_version_id, data_snapshot_id=payload["data_snapshot_id"])
-                experiment = next((item for item in experiments if item["status"] == "completed"), None)
+                experiment_id = member.get("source_experiment_id")
+                experiment = self.repository.get_experiment(task["owner_id"], experiment_id) if experiment_id else None
+                if payload["mode"] == "paper":
+                    if member.get("mode") != "paper" or not experiment_id:
+                        raise ValueError("PORTFOLIO_MEMBER_NOT_ELIGIBLE")
+                    if lifecycle["status"] != StrategyLifecycleStatus.PAPER.value:
+                        raise ValueError("PORTFOLIO_MEMBER_NOT_ELIGIBLE")
+                    if member.get("data_snapshot_id") != payload["data_snapshot_id"]:
+                        raise ValueError("PORTFOLIO_MEMBER_NOT_ELIGIBLE")
+                if experiment is None and payload["mode"] == "shadow":
+                    experiments, _ = self.repository.list_experiments(task["owner_id"], limit=20, strategy_version_id=strategy_version_id, data_snapshot_id=payload["data_snapshot_id"])
+                    experiment = next((item for item in experiments if item["status"] == "completed"), None)
+                if experiment is not None and (experiment["status"] != "completed" or experiment["strategy_version_id"] != strategy_version_id or experiment["data_snapshot_id"] != payload["data_snapshot_id"]):
+                    raise ValueError("PORTFOLIO_MEMBER_NOT_ELIGIBLE")
                 if experiment is None:
                     sleeves.append(StrategySleeve(strategy_version_id=strategy_version_id, lifecycle_status=StrategyLifecycleStatus(lifecycle["status"]), signal_status="missing", reason="no_completed_experiment_for_snapshot"))
                     continue
@@ -324,19 +356,33 @@ class WorkerService:
                 if not path.is_relative_to(base) or not path.is_file():
                     sleeves.append(StrategySleeve(strategy_version_id=strategy_version_id, lifecycle_status=StrategyLifecycleStatus(lifecycle["status"]), signal_status="missing", reason="target_artifact_missing"))
                     continue
+                if payload["mode"] == "paper" and member.get("target_artifact_sha256") != sha256_file(path):
+                    raise ValueError("PORTFOLIO_MEMBER_NOT_ELIGIBLE")
                 target_rows = pq.read_table(path).to_pylist()
                 eligible = [row for row in target_rows if str(payload["start_date"]) <= str(row["trade_date"]) <= str(payload["end_date"])]
                 latest_date = max((str(row["trade_date"]) for row in eligible), default=None)
                 latest = [row for row in eligible if str(row["trade_date"]) == latest_date]
                 target = TargetPortfolio(positions=tuple(TargetPosition(instrument_id=row["instrument_id"], weight=Decimal(str(row["weight"]))) for row in latest)) if latest else None
+                target_rows_by_member[strategy_version_id] = target_rows
                 sleeves.append(StrategySleeve(strategy_version_id=strategy_version_id, lifecycle_status=StrategyLifecycleStatus(lifecycle["status"]), signal_status="ready" if target is not None else "missing", target=target, reason="" if target is not None else "no_signal_in_window"))
             from quant.portfolio.models import PortfolioVersion
             domain_version = PortfolioVersion.model_validate(version)
             allocation = allocate_fixed_weight(domain_version, tuple(sleeves))
             allocation_rows = [item.model_dump(mode="json") | {"lifecycle_status": next((s.lifecycle_status.value for s in sleeves if s.strategy_version_id == item.strategy_version_id), "UNKNOWN")} for item in allocation.members]
             risk_events: list[dict[str, Any]] = []
-            output_hash = canonical_hash({"target": allocation.target.model_dump(mode="json"), "cash_weight": str(allocation.cash_weight), "members": allocation_rows})
-            self.repository.save_portfolio_run(task["owner_id"], payload["portfolio_id"], run_id, status="completed", risk_decision="accepted", block_reason=None, output_sha256=output_hash, account_reconciled=True, paper_account={"status": "paper_reconciled" if payload["mode"] == "paper" else "not_applicable", "initial_cash": "200000.0000" if payload["mode"] == "paper" else None}, allocations=allocation_rows, risk_events=risk_events)
+            if payload["mode"] == "paper":
+                output = self._run_paper_engine(task, run_id, payload, version, allocation)
+                output_hash = output["output_sha256"]
+                self.repository.save_paper_facts(
+                    task["owner_id"], output["account_id"], account_update=output["account_update"],
+                    snapshots=output["snapshots"], positions=output["positions"], orders=output["orders"],
+                    fills=output["fills"], ledger_entries=output["ledger_entries"], reconciliation=output["reconciliation"],
+                )
+                run_status = "completed" if output["reconciliation"]["status"] == "passed" else "blocked"
+                self.repository.save_portfolio_run(task["owner_id"], payload["portfolio_id"], run_id, status=run_status, risk_decision="accepted" if run_status == "completed" else "blocked", block_reason=None if run_status == "completed" else "PAPER_ACCOUNT_RECONCILIATION_FAILED", output_sha256=output_hash, account_reconciled=run_status == "completed", paper_account=output["summary"], allocations=allocation_rows, risk_events=risk_events)
+            else:
+                output_hash = canonical_hash({"target": allocation.target.model_dump(mode="json"), "cash_weight": str(allocation.cash_weight), "members": allocation_rows})
+                self.repository.save_portfolio_run(task["owner_id"], payload["portfolio_id"], run_id, status="completed", risk_decision="accepted", block_reason=None, output_sha256=output_hash, account_reconciled=True, paper_account={"status": "not_applicable"}, allocations=allocation_rows, risk_events=risk_events)
             self.repository.update_task(task_id, status="completed", phase="completed", progress=100)
             self.repository.add_event(task_id, "task.completed", {"phase": "completed", "progress": 100, "portfolio_run_id": run_id, "output_sha256": output_hash})
         except Exception as error:
@@ -345,6 +391,91 @@ class WorkerService:
                 self.repository.save_portfolio_run(task["owner_id"], payload["portfolio_id"], run_id, status="blocked", risk_decision="blocked", block_reason=str(error), output_sha256=None, account_reconciled=False, paper_account={"status": "交易开关关闭"}, allocations=[], risk_events=[{"code": code, "decision": "blocked", "reason": str(error)}])
             self._fail(task_id, code, str(error))
         return True
+
+    def _run_paper_engine(
+        self, task: dict[str, Any], run_id: str, payload: dict[str, Any],
+        version: dict[str, Any], allocation: Any,
+    ) -> dict[str, Any]:
+        owner_id = task["owner_id"]
+        account_id = payload.get("paper_account_id")
+        account = self.repository.get_paper_account(owner_id, account_id) if account_id else None
+        if account is None or account["status"] != "active":
+            raise ValueError("PAPER_ACCOUNT_BLOCKED")
+        if not isinstance(account_id, str):
+            raise ValueError("PAPER_ACCOUNT_BLOCKED")
+        previous_reconciliations = self.repository.list_paper_facts(owner_id, account_id, "reconciliations")
+        if any(item["status"] != "passed" for item in previous_reconciliations[:1]):
+            raise ValueError("PAPER_ACCOUNT_RECONCILIATION_FAILED")
+        previous_positions_rows = self.repository.list_paper_facts(owner_id, account_id, "positions")
+        previous_date = account.get("current_trade_date")
+        initial_positions: dict[str, dict[str, int]] = {}
+        for row in previous_positions_rows:
+            if previous_date is not None and str(row.get("trade_date")) != str(previous_date):
+                continue
+            initial_positions[row["instrument_id"]] = {
+                "total": int(row["total_quantity"]),
+                "sellable": int(row["sellable_quantity"]),
+                "acquired_today": int(row.get("acquired_today", 0)),
+            }
+        schedule_date = str(payload["start_date"])
+        date_number = int(schedule_date.replace("-", ""))
+        target = allocation.target
+        instruments = sorted({item.instrument_id for item in target.positions} | set(initial_positions))
+        if not instruments:
+            raise ValueError("PORTFOLIO_RUN_BLOCKED")
+        request = BacktestRequest(
+            data_snapshot_id=payload["data_snapshot_id"],
+            strategy_snapshot={"name": "portfolio_paper", "version": version["config_sha256"]},
+            universe=tuple(instruments), start_date=payload["start_date"], end_date=payload["end_date"],
+            execution_rule_version=version["execution_rule_version"], fee_version=version["fee_version"],
+            slippage={"buy": "0.0000000000", "sell": "0.0000000000"},
+            max_participation_rate=Decimal(str(version["risk_config"]["max_participation_rate"])),
+            risk_config=version["risk_config"], initial_cash=Decimal(str(account["cash"])),
+            initial_positions=initial_positions, random_seed=payload["random_seed"],
+        )
+
+        def controlled_targets(context: Any) -> TargetPortfolio:
+            return target if int(context.current_date) == date_number else TargetPortfolio()
+
+        def paper_progress(value: dict[str, Any]) -> None:
+            self.repository.add_event(task["task_id"], "paper.progress", value)
+
+        result = run_engine(
+            request, controlled_targets, data_root=self.settings.local_data_root,
+            artifact_root=self.settings.artifact_root,
+            progress=paper_progress,
+        )
+        directory = Path(result.artifact_directory)
+        daily_rows = pq.read_table(directory / "daily_assets.parquet").to_pylist()
+        position_rows = pq.read_table(directory / "positions.parquet").to_pylist()
+        order_rows = pq.read_table(directory / "orders.parquet").to_pylist()
+        fill_rows = pq.read_table(directory / "fills.parquet").to_pylist()
+        ledger_rows = pq.read_table(directory / "ledger.parquet").to_pylist()
+        if len(daily_rows) != 1:
+            raise ValueError("PAPER_RUN_MUST_BE_ONE_TRADE_DAY")
+        daily = daily_rows[-1]
+        trade_date = daily["trade_date"]
+        def to_decimal(value: Any) -> Decimal:
+            return Decimal(str(value))
+        snapshots = [{"account_id": account_id, "trade_date": trade_date, "cash": to_decimal(daily["cash"]), "market_value": to_decimal(daily["market_value"]), "total_equity": to_decimal(daily["total_equity"]), "available_cash": to_decimal(daily["cash"]), "input_sha256": canonical_hash(request.model_dump(mode="json")), "output_sha256": result.deterministic_result_hash}]
+        positions = [{"account_id": account_id, "trade_date": row["trade_date"], "instrument_id": row["instrument_id"], "total_quantity": int(row["total"]), "sellable_quantity": int(row["sellable"]), "acquired_today": int(row["acquired_today"]), "market_price": None, "market_value": None} for row in position_rows if row["trade_date"] == trade_date]
+        orders = [{"account_id": account_id, "order_id": row["order_id"], "portfolio_run_id": run_id, "instrument_id": row["instrument_id"], "side": row["side"], "quantity": int(row["quantity"]), "filled_quantity": int(row["filled_quantity"]), "trade_date": row["created_date"], "status": row["status"], "terminal_code": row.get("terminal_code")} for row in order_rows]
+        fills = [{"account_id": account_id, "fill_id": f"{run_id}-fill-{index}", "order_id": row["order_id"], "portfolio_run_id": run_id, "instrument_id": row["instrument_id"], "side": row["side"], "quantity": int(row["quantity"]), "price": to_decimal(row["price"]), "notional": to_decimal(row["notional"]), "commission": to_decimal(row["commission"]), "stamp_tax": to_decimal(row["stamp_tax"]), "transfer_fee": to_decimal(row["transfer_fee"]), "trade_date": row["trade_date"]} for index, row in enumerate(fill_rows)]
+        ledger_entries = [{"account_id": account_id, "entry_id": f"{run_id}-{row['entry_id']}", "portfolio_run_id": run_id, "trade_date": row.get("trade_date"), "instrument_id": row["instrument_id"], "code": row["code"], "cash_delta": to_decimal(row["cash_delta"]), "quantity_delta": int(row["quantity_delta"])} for row in ledger_rows]
+        expected_cash = Decimal(str(account["cash"])) + sum(
+            (row["cash_delta"] for row in ledger_entries if row["code"] != "INITIAL_CASH"),
+            Decimal(),
+        )
+        actual_cash = to_decimal(daily["cash"])
+        expected_positions: dict[str, int] = {instrument: values["total"] for instrument, values in initial_positions.items()}
+        for row in ledger_entries:
+            if row["instrument_id"]:
+                expected_positions[row["instrument_id"]] = expected_positions.get(row["instrument_id"], 0) + row["quantity_delta"]
+        actual_positions = {row["instrument_id"]: row["total_quantity"] for row in positions}
+        position_differences = {key: f"{expected_positions.get(key, 0)}!={actual_positions.get(key, 0)}" for key in set(expected_positions) | set(actual_positions) if expected_positions.get(key, 0) != actual_positions.get(key, 0)}
+        status = "passed" if expected_cash == actual_cash and not position_differences else "blocked"
+        reconciliation = {"account_id": account_id, "reconciliation_id": str(uuid7()), "portfolio_run_id": run_id, "trade_date": trade_date, "status": status, "expected_cash": expected_cash, "actual_cash": actual_cash, "cash_difference": actual_cash - expected_cash, "position_difference_count": len(position_differences), "details": position_differences, "result_sha256": canonical_hash({"cash": str(actual_cash), "expected_cash": str(expected_cash), "positions": position_differences})}
+        return {"account_id": account_id, "account_update": {"portfolio_id": payload["portfolio_id"], "status": "active" if status == "passed" else "blocked", "cash": actual_cash, "available_cash": actual_cash, "current_trade_date": trade_date}, "snapshots": snapshots, "positions": positions, "orders": orders, "fills": fills, "ledger_entries": ledger_entries, "reconciliation": reconciliation, "output_sha256": result.deterministic_result_hash, "summary": {"status": "paper_reconciled" if status == "passed" else "paper_blocked", "account_id": account_id, "trade_date": trade_date, "orders": len(orders), "fills": len(fills), "rejections": sum(1 for row in orders if row["status"] == "rejected"), "cash": str(actual_cash), "total_equity": str(daily["total_equity"]), "reconciliation_status": status}}
 
     def _run_evaluation(self, task: dict[str, Any]) -> bool:
         task_id, payload = task["task_id"], task["request_payload"]
@@ -781,6 +912,63 @@ class WorkerService:
             process.kill()
 
     def run_forever(self) -> None:
+        last_scheduler_check = 0.0
         while True:
-            if not self.run_once():
+            now = time.monotonic()
+            scheduled = False
+            if self.settings.paper_schedule_enabled and now - last_scheduler_check >= 30:
+                scheduled = self._enqueue_paper_schedule()
+                last_scheduler_check = now
+            if not scheduled and not self.run_once():
                 time.sleep(self.settings.worker_poll_seconds)
+
+    def _enqueue_paper_schedule(self) -> bool:
+        """Enqueue one idempotent daily run; execution still goes through normal leases."""
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        try:
+            timezone = ZoneInfo(self.settings.paper_timezone)
+            local_now = datetime.now(timezone)
+            if local_now.strftime("%H:%M") < self.settings.paper_schedule_time:
+                return False
+        except Exception:
+            return False
+        # The scheduling table is intentionally only queried by SQL deployments. Test and
+        # offline workers remain manual-only unless a caller explicitly submits a task.
+        if not isinstance(self.repository, SqlControlRepository):
+            return False
+        with self.repository.engine.begin() as connection:
+            rows = connection.execute(
+                text(
+                    "SELECT a.account_id,a.owner_id,a.portfolio_id,a.current_trade_date,s.last_scheduled_trade_date "
+                    "FROM paper_accounts a JOIN paper_run_schedules s ON s.account_id=a.account_id "
+                    "WHERE a.status='active' AND s.enabled=true AND a.portfolio_id IS NOT NULL"
+                )
+            ).mappings()
+            queued = False
+            trade_date = local_now.date()
+            for row in rows:
+                if row["last_scheduled_trade_date"] == trade_date:
+                    continue
+                portfolio = self.repository.get_portfolio(row["owner_id"], row["portfolio_id"])
+                if portfolio is None or not portfolio.get("current_version_id"):
+                    continue
+                snapshots = self.repository.list_snapshots()
+                snapshot_row = next(
+                    (
+                        item
+                        for item in snapshots
+                        if str(item.get("end_date")) == trade_date.isoformat()
+                        and item.get("reconciliation_status") == "passed"
+                    ),
+                    None,
+                )
+                if snapshot_row is None:
+                    continue
+                payload = {"portfolio_id": row["portfolio_id"], "portfolio_version_id": portfolio["current_version_id"], "data_snapshot_id": snapshot_row["data_snapshot_id"], "mode": "paper", "start_date": trade_date.isoformat(), "end_date": trade_date.isoformat(), "random_seed": 42, "paper_account_id": row["account_id"]}
+                key = f"paper:{row['account_id']}:{portfolio['current_version_id']}:{trade_date.isoformat()}:{snapshot_row['data_snapshot_id']}"
+                self.repository.submit_task(row["owner_id"], "portfolio_run", key, payload)
+                connection.execute(text("UPDATE paper_run_schedules SET last_scheduled_trade_date=:date,updated_at_utc=:now WHERE account_id=:account"), {"date": trade_date, "now": utcnow(), "account": row["account_id"]})
+                queued = True
+            return queued

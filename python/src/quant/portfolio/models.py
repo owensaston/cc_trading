@@ -76,6 +76,9 @@ class PortfolioMember(BaseModel):
     min_weight: Decimal = Field(default=Decimal("0.0000000000"), ge=0, le=1)
     max_weight: Decimal = Field(default=Decimal("1.0000000000"), ge=0, le=1)
     required: bool = False
+    source_experiment_id: str | None = None
+    data_snapshot_id: str | None = None
+    target_artifact_sha256: str | None = None
 
     @model_validator(mode="after")
     def validate_values(self) -> PortfolioMember:
@@ -85,6 +88,16 @@ class PortfolioMember(BaseModel):
             raise ValueError("min_weight must be <= max_weight")
         if not self.min_weight <= self.target_weight <= self.max_weight:
             raise ValueError("target_weight must be between min_weight and max_weight")
+        provenance = (
+            self.source_experiment_id,
+            self.data_snapshot_id,
+            self.target_artifact_sha256,
+        )
+        if self.mode == "paper" and any(not value for value in provenance):
+            raise ValueError(
+                "paper portfolio members must bind source_experiment_id, data_snapshot_id, "
+                "and target_artifact_sha256"
+            )
         return self
 
 

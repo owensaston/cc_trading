@@ -2,7 +2,7 @@
 
 本仓库用于建设一套个人使用、可长期维护、结果可追溯，并为未来实盘接入预留边界的 A 股日频量化研究与模拟交易系统。
 
-当前状态：**M2 已严格收口，M3/M4/M5/M6 已实现**。系统现已具备不可变数据快照、C++20 确定性回测核心，以及单用户登录、受控 Python 策略版本、PostgreSQL 持久任务、独立 Worker、SSE 进度、实验索引和 Vue 研究工作台。M5 补齐了实验重放与哈希验证、复现信息落库、多实验对比与 NAS 归档，以及日 K、成交量、复权切换、证券搜索筛选和回测买卖点叠加的行情研究视图。M6 增加策略生命周期、评估门槛、不可变组合版本、Shadow/Paper 运行、组合分配与归因，并将 Web 重构为浅色优先、支持暗色切换的研究闭环中台。`LIVE` 保留为显式不可用状态，不连接真实券商或生成真实订单。510300 仅作为“沪深300 ETF代理”基准，Windows MSVC 原生构建和 Web/API 自动化门禁均不依赖在线数据源。
+当前状态：**M2 已严格收口，M3/M4/M5/M6 已实现，Paper 账户与数据质量平台已形成实现基线**。系统现已具备不可变数据快照、C++20 确定性回测核心，以及单用户登录、受控 Python 策略版本、PostgreSQL 持久任务、独立 Worker、SSE 进度、实验索引和 Vue 研究工作台。M5 补齐了实验重放与哈希验证、复现信息落库、多实验对比与 NAS 归档，以及日 K、成交量、复权切换、证券搜索筛选和回测买卖点叠加的行情研究视图。M6 增加策略生命周期、评估门槛、不可变组合版本、Shadow/Paper 运行、组合分配与归因，并将 Web 重构为浅色优先、支持暗色切换的研究闭环中台。当前增量实现补齐了单一 Paper 账户事实、账户对账、多源数据质量阻断、快照质量 API/CLI，以及任务详情中的策略交易点位 K 线标记。`LIVE` 保留为显式不可用状态，不连接真实券商或生成真实订单。510300 仅作为“沪深300 ETF代理”基准，Windows MSVC 原生构建和 Web/API 自动化门禁均不依赖在线数据源。
 
 ## 系统架构与建设进度
 
@@ -20,6 +20,7 @@
 - [路线图与验收矩阵](docs/architecture/05-roadmap-and-acceptance.md)
 - [风险清单](docs/architecture/06-risk-register.md)
 - [M6 策略生命周期与多策略组合](docs/architecture/07-m6-strategy-lifecycle-and-multi-strategy-portfolio.md)
+- [Paper 账户与数据质量平台](docs/architecture/08-paper-account-and-data-quality.md)
 - [架构决策记录](docs/architecture/adr/README.md)
 
 ## Web 研究闭环
@@ -30,9 +31,15 @@ Web 工作台围绕“策略 → 回测 → 实验 → 评估 → 生命周期 �
 - `/research/strategies`：策略中心及策略版本生命周期。
 - `/research/backtests/new`：分步回测配置与持久任务提交。
 - `/research/experiments`：实验列表、详情、比较、重放和归档。
+- `/tasks/:id`：回测/重放任务状态、SSE 事件，以及关联实验的策略交易点位。
 - `/portfolios`：组合中心、不可变组合版本和策略成员准入。
 - `/portfolios/:id/runs/:runId`：Shadow/Paper 运行、分配、风险决定和账户核对。
 - `/market`、`/data`、`/tasks`：行情研究、数据健康和任务恢复。
+- `/paper`：单一 200,000 元 Paper 账户、持仓、订单、成交、账本、对账和可选调度。
+
+Paper 运行只接受通过多源数据质量门禁的不可变快照。数据中心支持关键字段冲突阻断、非关键字段告警、对账明细和新快照修订入口；所有金额和指标继续以十进制字符串跨越 API、Python 与 C++ 边界。
+
+任务详情中的“策略交易点位”只对 `backtest` 和 `replay` 任务开放，并且只读取当前任务的 `experiment_id`。信号点使用订单创建日，成交点使用 T+1 实际成交日，开仓/加仓/减仓/平仓由成交前后持仓证据判断；证据不足时仅显示买入/卖出，不猜测仓位语义。接口为 `GET /api/v1/experiments/{experiment_id}/trade-points`，不会读取“最新实验”。
 
 设计基线保存在 [Quant Research Workbench design system](design-system/quant-research-workbench/MASTER.md)。桌面端支持完整研究和配置操作；375px 移动端降级为状态、告警和详情只读视图。
 
@@ -82,6 +89,12 @@ Pop-Location
 ```powershell
 & .\tools\services.ps1 -Action down
 ```
+
+API 文档入口为 `http://127.0.0.1:8500/api/docs`，健康检查为
+`http://127.0.0.1:8500/api/v1/system/health/live`。如果任务详情显示
+`Not Found`，通常是 8500 端口仍由旧 API 进程占用；请先确认监听进程属于本项目，
+停止旧 `quant-api` 后重新运行 `uv run quant-api`，再刷新 Web。不要为解决该问题
+删除数据库或实验产物。
 
 ## 已确定的技术边界
 

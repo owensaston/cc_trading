@@ -30,7 +30,14 @@ from sqlalchemy import (
 from sqlalchemy.engine import Connection, Engine
 from uuid6 import uuid7
 
-from quant.data.models import DatasetManifest, DataSnapshotManifest, DataTaskRequest, InstrumentRef
+from quant.data.models import (
+    DataReconciliationRun,
+    DatasetManifest,
+    DatasetName,
+    DataSnapshotManifest,
+    DataTaskRequest,
+    InstrumentRef,
+)
 
 metadata = MetaData()
 
@@ -165,6 +172,11 @@ data_snapshots_table = Table(
     Column("end_date", Date, nullable=False),
     Column("created_at_utc", DateTime(timezone=True), nullable=False),
     Column("manifest", JSON, nullable=False),
+    Column("quality_status", String(16), nullable=False, server_default="unknown"),
+    Column("reconciliation_status", String(16), nullable=False, server_default="unknown"),
+    Column("critical_conflict_count", BigInteger, nullable=False, server_default="0"),
+    Column("warning_count", BigInteger, nullable=False, server_default="0"),
+    Column("quality_report_hash", String(64)),
 )
 
 data_snapshot_members_table = Table(
@@ -179,6 +191,39 @@ data_snapshot_members_table = Table(
     Column("dataset", String(64), nullable=False),
     Column("data_version", String(36), ForeignKey("dataset_versions.data_version"), nullable=False),
     UniqueConstraint("data_snapshot_id", "dataset", name="uq_data_snapshot_dataset"),
+)
+
+data_reconciliation_runs_table = Table(
+    "data_reconciliation_runs",
+    metadata,
+    Column("reconciliation_id", String(36), primary_key=True),
+    Column("dataset", String(64), nullable=False),
+    Column("start_date", Date, nullable=False),
+    Column("end_date", Date, nullable=False),
+    Column("primary_version_id", String(36), nullable=False),
+    Column("secondary_version_id", String(36), nullable=False),
+    Column("primary_manifest_sha256", String(64), nullable=False),
+    Column("secondary_manifest_sha256", String(64), nullable=False),
+    Column("rules_version", String(32), nullable=False),
+    Column("compared_row_count", BigInteger, nullable=False),
+    Column("critical_conflict_count", BigInteger, nullable=False),
+    Column("warning_count", BigInteger, nullable=False),
+    Column("result_sha256", String(64), nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("created_at_utc", DateTime(timezone=True), nullable=False),
+)
+
+data_reconciliation_findings_table = Table(
+    "data_reconciliation_findings",
+    metadata,
+    Column("finding_id", String(36), primary_key=True),
+    Column("reconciliation_id", String(36), nullable=False),
+    Column("row_key", String(256), nullable=False),
+    Column("field", String(64), nullable=False),
+    Column("severity", String(16), nullable=False),
+    Column("primary_value", Text),
+    Column("secondary_value", Text),
+    Column("message", Text, nullable=False),
 )
 
 dataset_archive_attempts_table = Table(
@@ -225,9 +270,7 @@ class MetadataRepository(Protocol):
 
     def list_versions(self, *, include_quarantined: bool = False) -> list[DatasetManifest]: ...
 
-    def record_task(
-        self, dataset: str, provider: str, fingerprint: str, status: str
-    ) -> str: ...
+    def record_task(self, dataset: str, provider: str, fingerprint: str, status: str) -> str: ...
 
     def begin_task(self, request: DataTaskRequest) -> str: ...
 
@@ -267,6 +310,14 @@ class MetadataRepository(Protocol):
         self, provider: str, dataset: str, endpoint: str, fingerprint: str
     ) -> bool: ...
 
+    def save_reconciliation(self, report: DataReconciliationRun) -> None: ...
+
+    def list_reconciliations(
+        self, dataset: DatasetName | None = None
+    ) -> list[DataReconciliationRun]: ...
+
+    def get_reconciliation(self, reconciliation_id: str) -> DataReconciliationRun | None: ...
+
 
 class InMemoryMetadataRepository:
     def __init__(self) -> None:
@@ -277,6 +328,7 @@ class InMemoryMetadataRepository:
         self._segments: dict[tuple[str, str], tuple[str, str, dict[str, object]]] = {}
         self._snapshots: dict[str, DataSnapshotManifest] = {}
         self._schemas: dict[tuple[str, str, str], str] = {}
+        self._reconciliations: dict[str, DataReconciliationRun] = {}
 
     def resolve_instrument(
         self,
@@ -346,9 +398,7 @@ class InMemoryMetadataRepository:
         ]
         return sorted(values, key=lambda item: item.created_at_utc, reverse=True)
 
-    def record_task(
-        self, dataset: str, provider: str, fingerprint: str, status: str
-    ) -> str:
+    def record_task(self, dataset: str, provider: str, fingerprint: str, status: str) -> str:
         del dataset, provider, status
         return self._tasks.setdefault(fingerprint, str(uuid7()))
 
@@ -362,9 +412,7 @@ class InMemoryMetadataRepository:
     def update_task_status(self, task_id: str, status: str) -> None:
         del task_id, status
 
-    def begin_segment(
-        self, task_id: str, segment_key: str
-    ) -> tuple[str, dict[str, object] | None]:
+    def begin_segment(self, task_id: str, segment_key: str) -> tuple[str, dict[str, object] | None]:
         key = (task_id, segment_key)
         existing = self._segments.get(key)
         if existing is not None and existing[1] == "completed":
@@ -419,6 +467,22 @@ class InMemoryMetadataRepository:
         previous = self._schemas.setdefault(key, fingerprint)
         return previous != fingerprint
 
+    def save_reconciliation(self, report: DataReconciliationRun) -> None:
+        if report.reconciliation_id in self._reconciliations:
+            raise ValueError("DATA_RECONCILIATION_IMMUTABLE")
+        self._reconciliations[report.reconciliation_id] = report
+
+    def list_reconciliations(
+        self, dataset: DatasetName | None = None
+    ) -> list[DataReconciliationRun]:
+        values = list(self._reconciliations.values())
+        if dataset is not None:
+            values = [item for item in values if item.dataset == dataset]
+        return sorted(values, key=lambda item: item.created_at_utc, reverse=True)
+
+    def get_reconciliation(self, reconciliation_id: str) -> DataReconciliationRun | None:
+        return self._reconciliations.get(reconciliation_id)
+
 
 class SqlAlchemyMetadataRepository:  # pragma: no cover - PostgreSQL integration suite
     def __init__(self, database_url: str) -> None:
@@ -442,10 +506,10 @@ class SqlAlchemyMetadataRepository:  # pragma: no cover - PostgreSQL integration
         with self._connection() as connection:
             identifiers = list(
                 connection.execute(
-                select(instrument_identifiers_table.c.instrument_id).where(
-                    instrument_identifiers_table.c.exchange == reference.exchange.value,
-                    instrument_identifiers_table.c.local_code == reference.local_code,
-                )
+                    select(instrument_identifiers_table.c.instrument_id).where(
+                        instrument_identifiers_table.c.exchange == reference.exchange.value,
+                        instrument_identifiers_table.c.local_code == reference.local_code,
+                    )
                 ).scalars()
             )
             if len(identifiers) == 1:
@@ -454,8 +518,7 @@ class SqlAlchemyMetadataRepository:  # pragma: no cover - PostgreSQL integration
                 if listed_date is not None:
                     matching = connection.execute(
                         select(instrument_identifiers_table.c.instrument_id).where(
-                            instrument_identifiers_table.c.exchange
-                            == reference.exchange.value,
+                            instrument_identifiers_table.c.exchange == reference.exchange.value,
                             instrument_identifiers_table.c.local_code == reference.local_code,
                             instrument_identifiers_table.c.valid_from == listed_date,
                         )
@@ -491,24 +554,28 @@ class SqlAlchemyMetadataRepository:  # pragma: no cover - PostgreSQL integration
 
     def identifier_for(self, instrument_id: str) -> dict[str, object] | None:
         with self.engine.connect() as connection:
-            row = connection.execute(
-                select(
-                    instruments_table.c.asset_type,
-                    instruments_table.c.is_st,
-                    instruments_table.c.listed_date,
-                    instruments_table.c.delisted_date,
-                    instrument_identifiers_table.c.exchange,
-                    instrument_identifiers_table.c.local_code,
+            row = (
+                connection.execute(
+                    select(
+                        instruments_table.c.asset_type,
+                        instruments_table.c.is_st,
+                        instruments_table.c.listed_date,
+                        instruments_table.c.delisted_date,
+                        instrument_identifiers_table.c.exchange,
+                        instrument_identifiers_table.c.local_code,
+                    )
+                    .select_from(instruments_table)
+                    .join(
+                        instrument_identifiers_table,
+                        instrument_identifiers_table.c.instrument_id
+                        == instruments_table.c.instrument_id,
+                    )
+                    .where(instruments_table.c.instrument_id == instrument_id)
+                    .order_by(instrument_identifiers_table.c.valid_from.asc().nulls_first())
                 )
-                .select_from(instruments_table)
-                .join(
-                    instrument_identifiers_table,
-                    instrument_identifiers_table.c.instrument_id
-                    == instruments_table.c.instrument_id,
-                )
-                .where(instruments_table.c.instrument_id == instrument_id)
-                .order_by(instrument_identifiers_table.c.valid_from.asc().nulls_first())
-            ).mappings().first()
+                .mappings()
+                .first()
+            )
         return dict(row) if row is not None else None
 
     def find_by_fingerprint(self, dataset: str, fingerprint: str) -> DatasetManifest | None:
@@ -528,8 +595,7 @@ class SqlAlchemyMetadataRepository:  # pragma: no cover - PostgreSQL integration
             payload = connection.execute(
                 select(dataset_versions_table.c.manifest).where(
                     dataset_versions_table.c.dataset == dataset,
-                    dataset_versions_table.c.publication_fingerprint
-                    == publication_fingerprint,
+                    dataset_versions_table.c.publication_fingerprint == publication_fingerprint,
                 )
             ).scalar_one_or_none()
         return DatasetManifest.model_validate(payload) if payload is not None else None
@@ -543,9 +609,7 @@ class SqlAlchemyMetadataRepository:  # pragma: no cover - PostgreSQL integration
             if series_key is not None:
                 query = query.where(dataset_versions_table.c.series_key == series_key)
             payload = connection.execute(
-                query
-                .order_by(desc(dataset_versions_table.c.created_at_utc))
-                .limit(1)
+                query.order_by(desc(dataset_versions_table.c.created_at_utc)).limit(1)
             ).scalar_one_or_none()
         return DatasetManifest.model_validate(payload) if payload is not None else None
 
@@ -588,8 +652,7 @@ class SqlAlchemyMetadataRepository:  # pragma: no cover - PostgreSQL integration
                     data_version=manifest.data_version,
                     result=manifest.quality_report.result,
                     fatal=any(
-                        item.severity.value == "fatal"
-                        for item in manifest.quality_report.findings
+                        item.severity.value == "fatal" for item in manifest.quality_report.findings
                     ),
                     report=json.loads(manifest.quality_report.model_dump_json()),
                 )
@@ -614,9 +677,7 @@ class SqlAlchemyMetadataRepository:  # pragma: no cover - PostgreSQL integration
             ).scalars()
             return [DatasetManifest.model_validate(payload) for payload in payloads]
 
-    def record_task(
-        self, dataset: str, provider: str, fingerprint: str, status: str
-    ) -> str:
+    def record_task(self, dataset: str, provider: str, fingerprint: str, status: str) -> str:
         idempotency_key = f"{provider}:{dataset}:{fingerprint}"
         with self._connection() as connection:
             existing = connection.execute(
@@ -691,20 +752,22 @@ class SqlAlchemyMetadataRepository:  # pragma: no cover - PostgreSQL integration
                 .values(status=status, updated_at_utc=datetime.now(UTC))
             )
 
-    def begin_segment(
-        self, task_id: str, segment_key: str
-    ) -> tuple[str, dict[str, object] | None]:
+    def begin_segment(self, task_id: str, segment_key: str) -> tuple[str, dict[str, object] | None]:
         with self._connection() as connection:
-            row = connection.execute(
-                select(
-                    data_task_segments_table.c.segment_id,
-                    data_task_segments_table.c.status,
-                    data_task_segments_table.c.checkpoint,
-                ).where(
-                    data_task_segments_table.c.task_id == task_id,
-                    data_task_segments_table.c.segment_key == segment_key,
+            row = (
+                connection.execute(
+                    select(
+                        data_task_segments_table.c.segment_id,
+                        data_task_segments_table.c.status,
+                        data_task_segments_table.c.checkpoint,
+                    ).where(
+                        data_task_segments_table.c.task_id == task_id,
+                        data_task_segments_table.c.segment_key == segment_key,
+                    )
                 )
-            ).mappings().one_or_none()
+                .mappings()
+                .one_or_none()
+            )
             if row is not None:
                 if row["status"] == "completed":
                     return str(row["segment_id"]), dict(row["checkpoint"])
@@ -777,6 +840,11 @@ class SqlAlchemyMetadataRepository:  # pragma: no cover - PostgreSQL integration
                     end_date=snapshot.end_date,
                     created_at_utc=snapshot.created_at_utc,
                     manifest=payload,
+                    quality_status=snapshot.quality_status,
+                    reconciliation_status=snapshot.reconciliation_status,
+                    critical_conflict_count=snapshot.critical_conflict_count,
+                    warning_count=snapshot.warning_count,
+                    quality_report_hash=snapshot.quality_report_hash,
                 )
             )
             connection.execute(
@@ -846,10 +914,76 @@ class SqlAlchemyMetadataRepository:  # pragma: no cover - PostgreSQL integration
             changed = str(row.fingerprint) != fingerprint
             connection.execute(
                 source_schema_observations_table.update()
-                .where(
-                    source_schema_observations_table.c.observation_id
-                    == row.observation_id
-                )
+                .where(source_schema_observations_table.c.observation_id == row.observation_id)
                 .values(last_seen_at_utc=now)
             )
             return changed
+
+    def save_reconciliation(self, report: DataReconciliationRun) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                insert(data_reconciliation_runs_table).values(
+                    reconciliation_id=report.reconciliation_id,
+                    dataset=report.dataset.value,
+                    start_date=report.start_date,
+                    end_date=report.end_date,
+                    primary_version_id=report.primary_version_id,
+                    secondary_version_id=report.secondary_version_id,
+                    primary_manifest_sha256=report.primary_manifest_sha256,
+                    secondary_manifest_sha256=report.secondary_manifest_sha256,
+                    rules_version=report.rules_version,
+                    compared_row_count=report.compared_row_count,
+                    critical_conflict_count=report.critical_conflict_count,
+                    warning_count=report.warning_count,
+                    result_sha256=report.result_sha256,
+                    status=report.status,
+                    created_at_utc=report.created_at_utc,
+                )
+            )
+            connection.execute(
+                insert(data_reconciliation_findings_table),
+                [item.model_dump(mode="json") for item in report.findings],
+            )
+
+    def list_reconciliations(
+        self, dataset: DatasetName | None = None
+    ) -> list[DataReconciliationRun]:
+        statement = select(data_reconciliation_runs_table).order_by(
+            desc(data_reconciliation_runs_table.c.created_at_utc)
+        )
+        if dataset is not None:
+            statement = statement.where(data_reconciliation_runs_table.c.dataset == dataset.value)
+        with self.engine.connect() as connection:
+            rows = [dict(row) for row in connection.execute(statement).mappings()]
+            return [self._reconciliation_from_rows(connection, row) for row in rows]
+
+    def get_reconciliation(self, reconciliation_id: str) -> DataReconciliationRun | None:
+        with self.engine.connect() as connection:
+            row = (
+                connection.execute(
+                    select(data_reconciliation_runs_table).where(
+                        data_reconciliation_runs_table.c.reconciliation_id == reconciliation_id
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            return self._reconciliation_from_rows(connection, dict(row)) if row else None
+
+    @staticmethod
+    def _reconciliation_from_rows(
+        connection: Connection, row: dict[str, object]
+    ) -> DataReconciliationRun:
+        dataset = DatasetName(str(row.pop("dataset")))
+        findings = connection.execute(
+            select(data_reconciliation_findings_table).where(
+                data_reconciliation_findings_table.c.reconciliation_id == row["reconciliation_id"]
+            )
+        ).mappings()
+        return DataReconciliationRun.model_validate(
+            {
+                **row,
+                "dataset": dataset,
+                "findings": [dict(item) for item in findings],
+            }
+        )

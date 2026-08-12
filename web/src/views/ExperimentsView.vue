@@ -2,6 +2,7 @@
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { api, archiveKey, idempotent, replayKey, type Experiment } from "../api";
+import { formatMetricValue, uiLabel } from "../utils/labels";
 
 const router = useRouter();
 const items = ref<Experiment[]>([]);
@@ -72,13 +73,13 @@ onMounted(load);
         <tr v-for="e in items" :key="e.experiment_id" :class="{ selected: selected.includes(e.experiment_id) }">
           <td><input type="checkbox" :checked="selected.includes(e.experiment_id)" @change="toggle(e.experiment_id)" /></td>
           <td><router-link class="link" :to="`/experiments/${e.experiment_id}`">{{ e.experiment_id }}</router-link></td>
-          <td :class="Number(e.metrics.cumulative_return) >= 0 ? 'up' : 'down'">{{ e.metrics.cumulative_return }}</td>
-          <td class="down">{{ e.metrics.maximum_drawdown }}</td>
-          <td>{{ e.metrics.sharpe }}</td>
+          <td :class="Number(e.metrics.cumulative_return) >= 0 ? 'up' : 'down'">{{ formatMetricValue("cumulative_return", e.metrics.cumulative_return) }}</td>
+          <td class="down">{{ formatMetricValue("maximum_drawdown", e.metrics.maximum_drawdown) }}</td>
+          <td>{{ formatMetricValue("sharpe", e.metrics.sharpe) }}</td>
           <td>{{ e.deterministic_result_hash.slice(0, 16) }}…</td>
           <td>
             <button class="button secondary" @click="replay(e.experiment_id)">重放</button>
-            <span v-if="e.archive" :class="['tag', e.archive.status === 'archived' ? 'completed' : 'failed']" style="margin-left:6px">{{ e.archive.status }}</span>
+            <span v-if="e.archive" :class="['tag', e.archive.status === 'archived' ? 'completed' : 'failed']" style="margin-left:6px">{{ uiLabel(e.archive.status) }}</span>
             <button v-else class="button secondary" style="margin-left:6px" @click="archive(e.experiment_id)">归档</button>
           </td>
         </tr>

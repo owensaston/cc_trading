@@ -24,6 +24,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from uuid6 import uuid7
 
+from quant.backtest.trade_points import TradePointsResponse, build_trade_points
 from quant.config import Settings, get_settings
 from quant.control.lifecycle import (
     LifecycleActorType,
@@ -33,8 +34,12 @@ from quant.control.lifecycle import (
 )
 from quant.control.models import (
     BacktestSubmission,
+    DataReconciliationRequest,
+    DataSnapshotQualityApproval,
     EvaluationSubmission,
     LifecycleTransitionRequest,
+    PaperReconciliationRequest,
+    PaperScheduleUpdate,
     PortfolioCreate,
     PortfolioRunSubmission,
     PortfolioVersionCreate,
@@ -52,8 +57,15 @@ from quant.control.security import (
     validate_strategy_source,
     verify_password,
 )
-from quant.data.models import DataSnapshotManifest
+from quant.data.metadata import (
+    InMemoryMetadataRepository,
+    MetadataRepository,
+    SqlAlchemyMetadataRepository,
+)
+from quant.data.models import DatasetName, DataSnapshotManifest
+from quant.data.reconciliation import reconcile_versions
 from quant.data.snapshot_reader import SnapshotMarketReader, SnapshotReadError
+from quant.data.snapshots import DataSnapshotService
 from quant.data.storage import sha256_file
 from quant.logging import configure_logging, get_logger
 from quant.version import __version__
@@ -158,6 +170,11 @@ def create_app(
             if runtime_settings.environment == "test"
             else SqlControlRepository(runtime_settings.database_url)
         )
+    metadata_repository: MetadataRepository = (
+        InMemoryMetadataRepository()
+        if runtime_settings.environment == "test"
+        else SqlAlchemyMetadataRepository(runtime_settings.database_url)
+    )
     if redis_client is None and runtime_settings.environment != "test":
         redis_client = Redis.from_url(runtime_settings.redis_url, decode_responses=True)
     limiter = LoginLimiter(redis_client, runtime_settings.login_rate_limit)
@@ -513,7 +530,12 @@ def create_app(
     ) -> dict[str, Any]:
         if repository.get_strategy(session["user_id"], strategy_id) is None:
             raise HTTPException(status_code=404, detail="NOT_FOUND")
-        return {"items": [public_row(item) for item in repository.list_strategy_versions(session["user_id"], strategy_id)]}
+        return {
+            "items": [
+                public_row(item)
+                for item in repository.list_strategy_versions(session["user_id"], strategy_id)
+            ]
+        }
 
     @app.get("/api/v1/strategies/{strategy_id}/lifecycle-events", tags=["strategy-lifecycle"])
     async def strategy_lifecycle_events(
@@ -522,7 +544,11 @@ def create_app(
     ) -> dict[str, Any]:
         if repository.get_strategy(session["user_id"], strategy_id) is None:
             raise HTTPException(status_code=404, detail="NOT_FOUND")
-        return {"items": repository.list_strategy_lifecycle_events_for_strategy(session["user_id"], strategy_id)}
+        return {
+            "items": repository.list_strategy_lifecycle_events_for_strategy(
+                session["user_id"], strategy_id
+            )
+        }
 
     @app.get(
         "/api/v1/strategy-versions/{strategy_version_id}/lifecycle",
@@ -571,12 +597,20 @@ def create_app(
             if evaluation is not None:
                 gates = evaluation.get("gates", [])
                 runs = evaluation.get("runs", [])
-                evidence = evidence.model_copy(update={
-                    "evaluation_complete": evaluation.get("status") == "completed",
-                    "evaluation_verdict": evaluation.get("verdict"),
-                    "data_quality_passed": not any(item.get("code") == "survivorship_bias" and item.get("passed") is False for item in gates),
-                    "artifacts_complete": all(item.get("run_manifest", {}).get("artifact_complete", True) for item in runs),
-                })
+                evidence = evidence.model_copy(
+                    update={
+                        "evaluation_complete": evaluation.get("status") == "completed",
+                        "evaluation_verdict": evaluation.get("verdict"),
+                        "data_quality_passed": not any(
+                            item.get("code") == "survivorship_bias" and item.get("passed") is False
+                            for item in gates
+                        ),
+                        "artifacts_complete": all(
+                            item.get("run_manifest", {}).get("artifact_complete", True)
+                            for item in runs
+                        ),
+                    }
+                )
         if payload.to_status.value == "SHADOW":
             evidence = evidence.model_copy(update={"approval_present": True})
         command = LifecycleTransitionCommand(
@@ -654,12 +688,147 @@ def create_app(
         )
         return {"items": [public_row(item) for item in items], "total": total}
 
+    @app.get("/api/v1/paper/accounts/current", tags=["paper"])
+    async def current_paper_account(
+        session: Annotated[dict[str, Any], Depends(current_session)],
+    ) -> dict[str, Any]:
+        return tabular_row(repository.get_or_create_paper_account(session["user_id"]))
+
+    @app.get("/api/v1/paper/accounts/{account_id}", tags=["paper"])
+    async def paper_account(
+        account_id: str,
+        session: Annotated[dict[str, Any], Depends(current_session)],
+    ) -> dict[str, Any]:
+        row = repository.get_paper_account(session["user_id"], account_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="PAPER_ACCOUNT_NOT_FOUND")
+        return tabular_row(row)
+
+    def _paper_facts(account_id: str, fact: str, session: dict[str, Any]) -> dict[str, Any]:
+        if repository.get_paper_account(session["user_id"], account_id) is None:
+            raise HTTPException(status_code=404, detail="PAPER_ACCOUNT_NOT_FOUND")
+        return {
+            "items": [
+                tabular_row(item)
+                for item in repository.list_paper_facts(session["user_id"], account_id, fact)
+            ]
+        }
+
+    @app.get("/api/v1/paper/accounts/{account_id}/snapshots", tags=["paper"])
+    async def paper_account_snapshots(
+        account_id: str, session: Annotated[dict[str, Any], Depends(current_session)]
+    ) -> dict[str, Any]:
+        return _paper_facts(account_id, "account_snapshots", session)
+
+    @app.get("/api/v1/paper/accounts/{account_id}/positions", tags=["paper"])
+    async def paper_account_positions(
+        account_id: str, session: Annotated[dict[str, Any], Depends(current_session)]
+    ) -> dict[str, Any]:
+        return _paper_facts(account_id, "positions", session)
+
+    @app.get("/api/v1/paper/accounts/{account_id}/orders", tags=["paper"])
+    async def paper_account_orders(
+        account_id: str, session: Annotated[dict[str, Any], Depends(current_session)]
+    ) -> dict[str, Any]:
+        return _paper_facts(account_id, "orders", session)
+
+    @app.get("/api/v1/paper/accounts/{account_id}/fills", tags=["paper"])
+    async def paper_account_fills(
+        account_id: str, session: Annotated[dict[str, Any], Depends(current_session)]
+    ) -> dict[str, Any]:
+        return _paper_facts(account_id, "fills", session)
+
+    @app.get("/api/v1/paper/accounts/{account_id}/ledger", tags=["paper"])
+    async def paper_account_ledger(
+        account_id: str, session: Annotated[dict[str, Any], Depends(current_session)]
+    ) -> dict[str, Any]:
+        return _paper_facts(account_id, "ledger_entries", session)
+
+    @app.get("/api/v1/paper/accounts/{account_id}/reconciliations", tags=["paper"])
+    async def paper_account_reconciliations(
+        account_id: str, session: Annotated[dict[str, Any], Depends(current_session)]
+    ) -> dict[str, Any]:
+        return _paper_facts(account_id, "reconciliations", session)
+
+    @app.post("/api/v1/paper/accounts/{account_id}/reconcile", tags=["paper"])
+    async def reconcile_paper_account(
+        account_id: str,
+        payload: PaperReconciliationRequest,
+        session: Annotated[dict[str, Any], Depends(mutation_session)],
+    ) -> dict[str, Any]:
+        account = repository.get_paper_account(session["user_id"], account_id)
+        if account is None:
+            raise HTTPException(status_code=404, detail="PAPER_ACCOUNT_NOT_FOUND")
+        snapshots = repository.list_paper_facts(session["user_id"], account_id, "account_snapshots")
+        snapshot = next(
+            (
+                item
+                for item in snapshots
+                if str(item.get("trade_date")) == payload.trade_date.isoformat()
+            ),
+            None,
+        )
+        if snapshot is None:
+            raise HTTPException(status_code=409, detail="PAPER_RECONCILIATION_INPUT_MISSING")
+        result = {
+            "reconciliation_id": str(uuid7()),
+            "account_id": account_id,
+            "portfolio_run_id": snapshot.get("portfolio_run_id"),
+            "trade_date": payload.trade_date,
+            "status": "passed" if str(account["cash"]) == str(snapshot["cash"]) else "blocked",
+            "expected_cash": snapshot["cash"],
+            "actual_cash": account["cash"],
+            "cash_difference": str(Decimal(str(account["cash"])) - Decimal(str(snapshot["cash"]))),
+            "position_difference_count": 0,
+            "details": {},
+            "result_sha256": canonical_hash(
+                {
+                    "account": account_id,
+                    "date": payload.trade_date.isoformat(),
+                    "cash": str(account["cash"]),
+                    "expected": str(snapshot["cash"]),
+                }
+            ),
+            "created_at_utc": datetime.now(UTC),
+        }
+        try:
+            return tabular_row(
+                repository.save_paper_reconciliation(session["user_id"], account_id, result)
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+
+    @app.get("/api/v1/paper/accounts/{account_id}/schedule", tags=["paper"])
+    async def paper_account_schedule(
+        account_id: str, session: Annotated[dict[str, Any], Depends(current_session)]
+    ) -> dict[str, Any]:
+        row = repository.get_paper_schedule(session["user_id"], account_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="PAPER_ACCOUNT_NOT_FOUND")
+        return tabular_row(row)
+
+    @app.put("/api/v1/paper/accounts/{account_id}/schedule", tags=["paper"])
+    async def update_paper_account_schedule(
+        account_id: str,
+        payload: PaperScheduleUpdate,
+        session: Annotated[dict[str, Any], Depends(mutation_session)],
+    ) -> dict[str, Any]:
+        try:
+            row = repository.update_paper_schedule(
+                session["user_id"], account_id, payload.model_dump()
+            )
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        return tabular_row(row)
+
     @app.post("/api/v1/portfolios/{portfolio_id}/runs", status_code=202, tags=["portfolios"])
     async def submit_portfolio_run(
         portfolio_id: str,
         payload: PortfolioRunSubmission,
         session: Annotated[dict[str, Any], Depends(mutation_session)],
-        idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=128)],
+        idempotency_key: Annotated[
+            str, Header(alias="Idempotency-Key", min_length=8, max_length=128)
+        ],
     ) -> dict[str, Any]:
         portfolio = repository.get_portfolio(session["user_id"], portfolio_id)
         if portfolio is None:
@@ -671,10 +840,80 @@ def create_app(
             raise HTTPException(status_code=409, detail="PORTFOLIO_VERSION_INVALID")
         request_payload = payload.model_dump(mode="json")
         request_payload.update({"portfolio_id": portfolio_id})
+        if payload.mode == "paper":
+            if payload.start_date != payload.end_date:
+                raise HTTPException(status_code=409, detail="PAPER_RUN_MUST_BE_ONE_TRADE_DAY")
+            if version["mode"] != "active":
+                raise HTTPException(status_code=409, detail="PORTFOLIO_VERSION_INVALID")
+            snapshot = repository.get_snapshot(payload.data_snapshot_id)
+            if snapshot is None:
+                raise HTTPException(status_code=409, detail="PORTFOLIO_RUN_BLOCKED")
+            quality_status = snapshot.get("reconciliation_status")
+            manifest = snapshot.get("manifest") or {}
+            if quality_status is None and isinstance(manifest, dict):
+                quality_status = manifest.get("reconciliation_status")
+            if quality_status != "passed":
+                raise HTTPException(status_code=409, detail="PORTFOLIO_RUN_BLOCKED")
+            try:
+                raw_manifest = snapshot.get("manifest")
+                manifest = (
+                    DataSnapshotManifest.model_validate_json(raw_manifest)
+                    if isinstance(raw_manifest, str)
+                    else DataSnapshotManifest.model_validate(raw_manifest)
+                )
+                SnapshotMarketReader(runtime_settings.local_data_root, manifest).verify_snapshot()
+            except (SnapshotReadError, ValueError, TypeError) as error:
+                code = error.code if isinstance(error, SnapshotReadError) else "SNAPSHOT_INTEGRITY_FAILED"
+                raise HTTPException(status_code=409, detail=code) from error
+            account = repository.get_or_create_paper_account(session["user_id"])
+            if account["status"] != "active":
+                raise HTTPException(status_code=409, detail="PAPER_ACCOUNT_BLOCKED")
+            if account.get("portfolio_id") not in (None, portfolio_id):
+                raise HTTPException(status_code=409, detail="PAPER_ACCOUNT_ALREADY_BOUND")
+            try:
+                account = repository.bind_paper_account(
+                    session["user_id"], account["account_id"], portfolio_id
+                )
+            except ValueError as error:
+                raise HTTPException(status_code=409, detail=str(error)) from error
+            request_payload["paper_account_id"] = account["account_id"]
+            for member in version.get("members", []):
+                if member.get("mode") != "paper":
+                    continue
+                if not all(
+                    member.get(key)
+                    for key in (
+                        "source_experiment_id",
+                        "data_snapshot_id",
+                        "target_artifact_sha256",
+                    )
+                ):
+                    raise HTTPException(status_code=409, detail="PORTFOLIO_MEMBER_NOT_ELIGIBLE")
+                if member["data_snapshot_id"] != payload.data_snapshot_id:
+                    raise HTTPException(status_code=409, detail="PORTFOLIO_MEMBER_NOT_ELIGIBLE")
+                experiment = repository.get_experiment(
+                    session["user_id"], member["source_experiment_id"]
+                )
+                if (
+                    experiment is None
+                    or experiment.get("status") != "completed"
+                    or experiment.get("strategy_version_id") != member["strategy_version_id"]
+                    or experiment.get("data_snapshot_id") != payload.data_snapshot_id
+                ):
+                    raise HTTPException(status_code=409, detail="PORTFOLIO_MEMBER_NOT_ELIGIBLE")
         try:
-            task, created = repository.submit_task(session["user_id"], "portfolio_run", idempotency_key, request_payload)
-            run_id = str(uuid5(NAMESPACE_URL, f"quant:portfolio-run:{session['user_id']}:{portfolio_id}:{idempotency_key}"))
-            repository.create_portfolio_run(session["user_id"], portfolio_id, run_id, task["task_id"], request_payload)
+            task, created = repository.submit_task(
+                session["user_id"], "portfolio_run", idempotency_key, request_payload
+            )
+            run_id = str(
+                uuid5(
+                    NAMESPACE_URL,
+                    f"quant:portfolio-run:{session['user_id']}:{portfolio_id}:{idempotency_key}",
+                )
+            )
+            repository.create_portfolio_run(
+                session["user_id"], portfolio_id, run_id, task["task_id"], request_payload
+            )
         except (KeyError, ValueError) as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
         if created and redis_client is not None:
@@ -685,8 +924,16 @@ def create_app(
             "task_id": task["task_id"],
             "status": task["status"],
             "mode": payload.mode,
+            "account_id": request_payload.get("paper_account_id"),
+            "trade_date": payload.start_date,
+            "portfolio_version_id": payload.portfolio_version_id,
+            "data_snapshot_id": payload.data_snapshot_id,
+            "input_sha256": canonical_hash(request_payload),
             "reused": not created,
-            "links": {"self": f"/api/v1/portfolios/{portfolio_id}/runs/{run_id}", "task": f"/api/v1/tasks/{task['task_id']}"},
+            "links": {
+                "self": f"/api/v1/portfolios/{portfolio_id}/runs/{run_id}",
+                "task": f"/api/v1/tasks/{task['task_id']}",
+            },
         }
 
     @app.get("/api/v1/portfolios/{portfolio_id}/runs/{run_id}", tags=["portfolios"])
@@ -719,9 +966,48 @@ def create_app(
     ) -> dict[str, Any]:
         if repository.get_portfolio(session["user_id"], portfolio_id) is None:
             raise HTTPException(status_code=404, detail="PORTFOLIO_NOT_FOUND")
-        runs, _ = repository.list_portfolio_runs(session["user_id"], portfolio_id, 200, 0)
-        completed = [item for item in runs if item["status"] == "completed"]
-        return {"window": window, "availability": {"status": "insufficient_observations" if len(completed) < 2 else "available", "observations": len(completed)}, "dates": [], "returns": [], "correlation": {}, "contributions": [], "exposures": [], "drawdown": None}
+        account = repository.paper_account_for_portfolio(session["user_id"], portfolio_id)
+        snapshots = (
+            repository.list_paper_facts(session["user_id"], account["account_id"], "account_snapshots")
+            if account is not None
+            else []
+        )
+        ordered = sorted(snapshots, key=lambda item: str(item.get("trade_date")))
+        dates: list[str] = []
+        returns: list[str] = []
+        drawdown: list[dict[str, str]] = []
+        peak: Decimal | None = None
+        previous: Decimal | None = None
+        for snapshot in ordered:
+            equity = Decimal(str(snapshot["total_equity"]))
+            trade_date = str(snapshot["trade_date"])
+            if previous is not None and previous != 0:
+                dates.append(trade_date)
+                returns.append(f"{((equity / previous) - 1):.10f}")
+            peak = equity if peak is None else max(peak, equity)
+            drawdown.append({"trade_date": trade_date, "value": f"{((equity / peak) - 1):.10f}"})
+            previous = equity
+        observation_status = "available" if len(returns) >= 2 else "insufficient_observations"
+        return {
+            "window": window,
+            "availability": {
+                "status": observation_status,
+                "observations": len(returns),
+                "reason": None if observation_status == "available" else "至少需要两个共同交易日收益观察",
+            },
+            "dates": dates,
+            "returns": returns,
+            "correlation": {},
+            "contributions": {
+                "items": [],
+                "availability": {"status": "unavailable", "reason": "策略 Sleeve 收益产物尚未落库"},
+            },
+            "exposures": {
+                "items": [],
+                "availability": {"status": "unavailable", "reason": "组合暴露产物尚未落库"},
+            },
+            "drawdown": drawdown,
+        }
 
     @app.post("/api/v1/portfolios/{portfolio_id}/versions", status_code=201, tags=["portfolios"])
     async def create_portfolio_version(
@@ -780,6 +1066,127 @@ def create_app(
         if row is None:
             raise HTTPException(status_code=404, detail="NOT_FOUND")
         return row
+
+    @app.post("/api/v1/data/reconciliations", status_code=201, tags=["data"])
+    async def create_data_reconciliation(
+        payload: DataReconciliationRequest,
+        session: Annotated[dict[str, Any], Depends(mutation_session)],
+    ) -> dict[str, Any]:
+        del session
+        try:
+            dataset = DatasetName(payload.dataset)
+            report = reconcile_versions(
+                runtime_settings.local_data_root,
+                metadata_repository,
+                dataset=dataset,
+                primary_version_id=payload.primary_version_id,
+                secondary_version_id=payload.secondary_version_id,
+                start_date=payload.start_date,
+                end_date=payload.end_date,
+            )
+            metadata_repository.save_reconciliation(report)
+        except (KeyError, ValueError) as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return report.model_dump(mode="json")
+
+    @app.post("/api/v1/data/snapshots/{snapshot_id}/quality/approve", tags=["data"])
+    async def approve_data_snapshot_quality(
+        snapshot_id: str,
+        payload: DataSnapshotQualityApproval,
+        session: Annotated[dict[str, Any], Depends(mutation_session)],
+    ) -> dict[str, Any]:
+        del session
+        snapshot = metadata_repository.get_snapshot(snapshot_id)
+        report = metadata_repository.get_reconciliation(payload.reconciliation_id)
+        if snapshot is None:
+            raise HTTPException(status_code=404, detail="DATA_SNAPSHOT_NOT_FOUND")
+        if report is None:
+            raise HTTPException(status_code=404, detail="DATA_RECONCILIATION_NOT_FOUND")
+        if report.status == "blocked":
+            raise HTTPException(status_code=409, detail="DATA_RECONCILIATION_BLOCKED")
+        try:
+            revised = DataSnapshotService(
+                runtime_settings.local_data_root, metadata_repository
+            ).approve_reconciliation(snapshot, report)
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return revised.model_dump(mode="json")
+
+    @app.get("/api/v1/data/reconciliations", tags=["data"])
+    async def data_reconciliations(
+        session: Annotated[dict[str, Any], Depends(current_session)],
+        dataset: str | None = None,
+    ) -> dict[str, Any]:
+        del session
+        try:
+            dataset_value = DatasetName(dataset) if dataset else None
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail="INVALID_DATASET") from error
+        return {
+            "items": [
+                item.model_dump(mode="json")
+                for item in metadata_repository.list_reconciliations(dataset_value)
+            ]
+        }
+
+    @app.get("/api/v1/data/reconciliations/{reconciliation_id}", tags=["data"])
+    async def data_reconciliation(
+        reconciliation_id: str,
+        session: Annotated[dict[str, Any], Depends(current_session)],
+    ) -> dict[str, Any]:
+        del session
+        item = metadata_repository.get_reconciliation(reconciliation_id)
+        if item is None:
+            raise HTTPException(status_code=404, detail="DATA_RECONCILIATION_NOT_FOUND")
+        return item.model_dump(mode="json")
+
+    @app.get("/api/v1/data/snapshots/{snapshot_id}/quality", tags=["data"])
+    async def data_snapshot_quality(
+        snapshot_id: str,
+        session: Annotated[dict[str, Any], Depends(current_session)],
+    ) -> dict[str, Any]:
+        del session
+        row = metadata_repository.get_snapshot(snapshot_id)
+        if row is not None:
+            return {
+                "data_snapshot_id": snapshot_id,
+                "quality_status": row.quality_status,
+                "reconciliation_status": row.reconciliation_status,
+                "critical_conflict_count": row.critical_conflict_count,
+                "warning_count": row.warning_count,
+                "quality_report_hash": row.quality_report_hash,
+                "paper_allowed": row.reconciliation_status == "passed",
+            }
+        control_row = repository.get_snapshot(snapshot_id)
+        if control_row is None:
+            raise HTTPException(status_code=404, detail="NOT_FOUND")
+        return {
+            "data_snapshot_id": snapshot_id,
+            "quality_status": control_row.get(
+                "quality_status",
+                (control_row.get("manifest") or {}).get("quality_status", "unknown"),
+            ),
+            "reconciliation_status": control_row.get(
+                "reconciliation_status",
+                (control_row.get("manifest") or {}).get("reconciliation_status", "unknown"),
+            ),
+            "critical_conflict_count": control_row.get(
+                "critical_conflict_count",
+                (control_row.get("manifest") or {}).get("critical_conflict_count", 0),
+            ),
+            "warning_count": control_row.get(
+                "warning_count", (control_row.get("manifest") or {}).get("warning_count", 0)
+            ),
+            "quality_report_hash": control_row.get(
+                "quality_report_hash",
+                (control_row.get("manifest") or {}).get("quality_report_hash"),
+            ),
+            "paper_allowed": control_row.get(
+                "reconciliation_status",
+                (control_row.get("manifest") or {}).get("reconciliation_status"),
+            )
+            == "passed",
+        }
 
     @app.get("/api/v1/data/snapshots/{snapshot_id}/instruments", tags=["data"])
     async def snapshot_instruments(
@@ -1060,7 +1467,12 @@ def create_app(
     ) -> dict[str, Any]:
         if repository.get_strategy_version(session["user_id"], strategy_version_id) is None:
             raise HTTPException(status_code=404, detail="STRATEGY_VERSION_NOT_FOUND")
-        return {"items": [tabular_row(item) for item in repository.list_evaluations(session["user_id"], strategy_version_id)]}
+        return {
+            "items": [
+                tabular_row(item)
+                for item in repository.list_evaluations(session["user_id"], strategy_version_id)
+            ]
+        }
 
     @app.get("/api/v1/experiments/compare", tags=["experiments"])
     async def experiments_compare(
@@ -1112,6 +1524,40 @@ def create_app(
             raise HTTPException(status_code=404, detail="NOT_FOUND")
         row["archive"] = repository.latest_archive_attempt(experiment_id)
         return row
+
+    @app.get(
+        "/api/v1/experiments/{experiment_id}/trade-points",
+        response_model=TradePointsResponse,
+        tags=["experiments"],
+    )
+    async def experiment_trade_points(
+        experiment_id: str, session: Annotated[dict[str, Any], Depends(current_session)]
+    ) -> TradePointsResponse:
+        row = repository.get_experiment(session["user_id"], experiment_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="NOT_FOUND")
+        if row["status"] != "completed":
+            raise HTTPException(status_code=409, detail="EXPERIMENT_NOT_COMPLETED")
+        try:
+            base = experiment_file(row, "request.json").parent
+            request = json.loads((base / "request.json").read_text(encoding="utf-8"))
+            orders = pq.read_table(experiment_file(row, ARTIFACT_KINDS["orders"])).to_pylist()
+            fills = pq.read_table(experiment_file(row, ARTIFACT_KINDS["fills"])).to_pylist()
+            rejections = pq.read_table(
+                experiment_file(row, ARTIFACT_KINDS["rejections"])
+            ).to_pylist()
+        except (json.JSONDecodeError, OSError, TypeError, ValueError) as error:
+            raise HTTPException(status_code=409, detail="ARTIFACT_INTEGRITY_FAILED") from error
+        return TradePointsResponse.model_validate(
+            build_trade_points(
+                experiment_id=experiment_id,
+                data_snapshot_id=str(row["data_snapshot_id"]),
+                request=request if isinstance(request, dict) else {},
+                orders=orders,
+                fills=fills,
+                rejections=rejections,
+            )
+        )
 
     @app.post("/api/v1/experiments/{experiment_id}/replay", status_code=202, tags=["experiments"])
     async def replay_experiment(

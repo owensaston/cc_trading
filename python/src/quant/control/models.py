@@ -91,6 +91,44 @@ class PortfolioRunSubmission(BaseModel):
         return self
 
 
+class PaperScheduleUpdate(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    enabled: bool
+    run_time: str = Field(default="16:30", pattern=r"^\d{2}:\d{2}$")
+    timezone: str = Field(default="Asia/Shanghai", min_length=1, max_length=64)
+
+
+class PaperReconciliationRequest(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    trade_date: date
+
+
+class DataSnapshotQualityApproval(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    reconciliation_id: str = Field(min_length=1)
+
+
+class DataReconciliationRequest(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    dataset: str = Field(min_length=1, max_length=64)
+    primary_version_id: str = Field(min_length=1)
+    secondary_version_id: str = Field(min_length=1)
+    start_date: date
+    end_date: date
+
+    @model_validator(mode="after")
+    def validate_window(self) -> DataReconciliationRequest:
+        if self.start_date > self.end_date:
+            raise ValueError("start_date must be <= end_date")
+        if self.primary_version_id == self.secondary_version_id:
+            raise ValueError("primary and secondary versions must differ")
+        return self
+
+
 class EvaluationRunRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
 

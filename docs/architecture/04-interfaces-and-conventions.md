@@ -223,9 +223,14 @@ public:
 | `POST /api/v1/experiments/{experiment_id}/archive` | 以幂等键提交归档任务，复制并逐文件复验 SHA-256 到 NAS |
 | `GET /api/v1/experiments/{experiment_id}/archive-attempts` | 列出归档尝试；实验详情返回最近一次 |
 | `GET /api/v1/experiments/compare?ids=a,b` | 2–6 个实验按共同交易日对齐净值曲线与指标 |
+| `GET /api/v1/experiments/{experiment_id}/trade-points` | 从当前实验的订单、成交、拒单产物生成信号日/T+1 成交日交易点位 |
 | `GET /api/v1/data/snapshots/{snapshot_id}/bars` | 快照范围的日 K：OHLC、成交量、停牌/涨跌停状态、实际/前复权/后复权 |
 | `GET /api/v1/data/snapshots/{snapshot_id}/instruments?with_bars=` | 快照证券清单；`with_bars=true` 只返回快照内有日 K 的证券（`scope: with_bars`） |
 | `GET /api/v1/data/versions` | 查询数据版本、覆盖范围和质量状态 |
+| `POST /api/v1/data/reconciliations` | 创建多源数据对账并按关键字段冲突决定发布阻断 |
+| `GET /api/v1/data/snapshots/{snapshot_id}/quality` | 查询快照质量、对账状态和 Paper 是否允许使用 |
+| `GET /api/v1/paper/accounts/current` | 查询当前 owner 的唯一 Paper 账户 |
+| `GET /api/v1/paper/accounts/{account_id}/orders` | 查询账户追加式订单事实；成交、持仓、账本和对账使用同一事实边界 |
 | `POST /api/v1/data/tasks` | 创建采集/校验/发布任务 |
 | `GET /api/v1/system/health` | API、Worker、数据库、Redis、存储和交易开关状态 |
 

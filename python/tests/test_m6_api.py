@@ -25,6 +25,20 @@ def test_lifecycle_and_portfolio_configuration_api() -> None:
             assert login.status_code == 200
             csrf = client.cookies.get("quant_csrf") or ""
             headers = {"X-CSRF-Token": csrf}
+            paper = await client.get("/api/v1/paper/accounts/current")
+            assert paper.status_code == 200
+            assert paper.json()["initial_cash"] == "200000.0000"
+            schedule = await client.get(
+                f"/api/v1/paper/accounts/{paper.json()['account_id']}/schedule"
+            )
+            assert schedule.status_code == 200
+            updated_schedule = await client.put(
+                f"/api/v1/paper/accounts/{paper.json()['account_id']}/schedule",
+                headers=headers,
+                json={"enabled": True, "run_time": "16:30", "timezone": "Asia/Shanghai"},
+            )
+            assert updated_schedule.status_code == 200
+            assert updated_schedule.json()["enabled"] is True
             strategy = await client.post(
                 "/api/v1/strategies", headers=headers, json={"name": "M6 SMA"}
             )

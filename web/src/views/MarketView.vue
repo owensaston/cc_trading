@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { api, type BarsResponse, type Experiment } from "../api";
+import { api, experimentTradePoints, type BarsResponse, type Experiment, type TradePoint } from "../api";
 import CandleChart, { type CandleMarker, type CandleRow } from "../components/CandleChart.vue";
 import InstrumentPicker, { type PickerInstrument } from "../components/InstrumentPicker.vue";
 
 type Snapshot = { data_snapshot_id: string; status: string; start_date: string; end_date: string };
-type ArtifactRow = { trade_date?: string; created_date?: string; instrument_id?: string; side?: string; code?: string };
 
 const snapshots = ref<Snapshot[]>([]);
 const instruments = ref<PickerInstrument[]>([]);
@@ -86,25 +85,38 @@ async function loadBars() {
 async function loadMarkers() {
   markers.value = [];
   if (!experimentId.value) return;
-  const rows: CandleMarker[] = [];
-  for (const [kind, path] of [
-    ["order", "orders"], ["fill", "fills"], ["rejection", "rejections"],
-  ] as const) {
-    const items = (await api<{ items: ArtifactRow[] }>(
-      `/experiments/${experimentId.value}/artifacts/${path}`
-    )).items;
-    for (const row of items) {
-      if (row.instrument_id && row.instrument_id !== instrumentId.value) continue;
-      const tradeDate = kind === "order" ? row.created_date : row.trade_date;
-      if (!tradeDate) continue;
-      const side = row.side || row.code || "";
-      rows.push({ trade_date: tradeDate, kind, label: `${kind}${side ? ` ${side}` : ""}` });
-    }
+  const response = await experimentTradePoints(experimentId.value);
+  if (response.data_snapshot_id !== snapshotId.value) {
+    error.value = "实验使用的数据快照与当前行情快照不一致，已隐藏交易点位。";
+    return;
   }
-  markers.value = rows;
+  markers.value = response.items
+    .filter((point) => point.instrument_id === instrumentId.value)
+    .map(toCandleMarker);
 }
 
-watch(experimentId, loadMarkers);
+function toCandleMarker(point: TradePoint): CandleMarker {
+  const event = point.event_type === "signal" ? "信号日" : point.event_type === "execution" ? "成交日" : "拒单";
+  const action: Record<string, string> = {
+    open: "开仓", add: "加仓", reduce: "减仓", close: "平仓",
+    buy: "买入", sell: "卖出", unknown: "方向待确认",
+  };
+  return {
+    trade_date: point.event_date,
+    event_type: point.event_type,
+    side: point.side,
+    action: point.action,
+    label: `${event} · ${action[point.action] || "方向待确认"}`,
+    price: point.price,
+    quantity: point.quantity,
+    order_id: point.order_id,
+    fill_id: point.fill_id,
+    order_status: point.order_status,
+    rejection_code: point.rejection_code,
+  };
+}
+
+watch([experimentId, instrumentId, snapshotId], loadMarkers);
 watch([instrumentId, price, startDate, endDate], loadBars);
 watch(scope, loadInstruments);
 

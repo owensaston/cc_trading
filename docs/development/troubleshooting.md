@@ -57,3 +57,35 @@ PostgreSQL bootstrap environment variables only apply when its volume is first c
 ## WSL commands show access denied inside Codex sandbox
 
 This is a sandbox identity limitation, not proof that WSL is broken. The host audit confirmed Ubuntu 24.04 on WSL2. Run `wsl --list --verbose` in your normal PowerShell for a direct check.
+
+## Task detail shows `Not Found` for strategy trade points
+
+The Web task page calls the versioned endpoint:
+`/api/v1/experiments/{experiment_id}/trade-points`. A stale API process can keep
+port 8500 alive while serving an older route table. Check the current contract:
+
+```powershell
+$openapi = Invoke-RestMethod http://127.0.0.1:8500/api/openapi.json
+$openapi.paths.PSObject.Properties.Name | Where-Object { $_ -like '*trade-points*' }
+```
+
+If the route is absent, confirm the listener belongs to this repository, stop
+only that old `quant-api` process, and restart it:
+
+```powershell
+$apiConnection = Get-NetTCPConnection -LocalPort 8500 -State Listen
+Get-Process -Id $apiConnection.OwningProcess | Select-Object Id,Path
+Stop-Process -Id $apiConnection.OwningProcess
+uv run quant-api
+```
+
+Do not delete `.local/artifacts`, reset PostgreSQL, or use a different “latest
+experiment” to work around a route mismatch. The endpoint intentionally reads
+the `experiment_id` attached to the current completed backtest/replay task.
+
+## `quant-auth bootstrap-admin` appears to hang
+
+This command intentionally prompts for the administrator password twice. It is
+not a non-interactive service health check. Stop the waiting process if the
+administrator already exists; restarting API/Worker does not overwrite existing
+credentials. Use the login page with the original local password.

@@ -6,7 +6,7 @@ import hashlib
 import json
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal, cast
 
 from uuid6 import uuid7
 
@@ -52,6 +52,11 @@ class DataSnapshotService:
         start_date: date,
         end_date: date,
         snapshot_id: str | None = None,
+        quality_status: str = "unknown",
+        reconciliation_status: str = "unknown",
+        critical_conflict_count: int = 0,
+        warning_count: int = 0,
+        quality_report_hash: str | None = None,
     ) -> DataSnapshotManifest:
         missing = REQUIRED_SNAPSHOT_DATASETS - versions.keys()
         if missing:
@@ -94,6 +99,14 @@ class DataSnapshotService:
             end_date=end_date,
             members=tuple(members),
             warnings=tuple(sorted(warnings)),
+            quality_status=cast(
+                Literal["unknown", "passed", "warning", "blocked"], quality_status
+            ),
+            reconciliation_status=cast(
+                Literal["unknown", "passed", "warning", "blocked"], reconciliation_status
+            ),
+            critical_conflict_count=critical_conflict_count, warning_count=warning_count,
+            quality_report_hash=quality_report_hash,
         )
         directory = self.root / "snapshots" / f"snapshot={snapshot.data_snapshot_id}"
         staging = self.root / "staging" / f"snapshot={snapshot.data_snapshot_id}"
@@ -111,6 +124,49 @@ class DataSnapshotService:
             # The directory is intentionally left as an orphan for retention cleanup.
             raise
         return snapshot
+
+    def approve_reconciliation(
+        self, snapshot: DataSnapshotManifest, report: object
+    ) -> DataSnapshotManifest:
+        """Create a new immutable snapshot revision after a passed reconciliation."""
+
+        status = getattr(report, "status", None)
+        if status not in {"passed", "warning"}:
+            raise ValueError("DATA_RECONCILIATION_BLOCKED")
+        report_dataset = getattr(report, "dataset", None)
+        member_versions = {
+            member.data_version: member.dataset for member in snapshot.members
+        }
+        primary_version = getattr(report, "primary_version_id", "")
+        if (
+            report_dataset not in member_versions.values()
+            or primary_version not in member_versions
+            or member_versions[primary_version] != report_dataset
+        ):
+            raise ValueError("DATA_RECONCILIATION_SNAPSHOT_MISMATCH")
+        revised = DataSnapshotManifest(
+            data_snapshot_id=str(uuid7()), created_at_utc=datetime.now(UTC),
+            start_date=snapshot.start_date, end_date=snapshot.end_date, members=snapshot.members,
+            survivorship_bias_status=snapshot.survivorship_bias_status, warnings=snapshot.warnings,
+            quality_status="passed" if status == "passed" else "warning",
+            reconciliation_status="passed" if status == "passed" else "warning",
+            critical_conflict_count=int(getattr(report, "critical_conflict_count", 0)),
+            warning_count=int(getattr(report, "warning_count", 0)),
+            quality_report_hash=str(getattr(report, "result_sha256", "")),
+        )
+        directory = self.root / "snapshots" / f"snapshot={revised.data_snapshot_id}"
+        staging = self.root / "staging" / f"snapshot={revised.data_snapshot_id}"
+        staging.mkdir(parents=True, exist_ok=False)
+        payload = canonical_json_bytes(json.loads(revised.model_dump_json()))
+        (staging / "manifest.json").write_bytes(payload)
+        (staging / "manifest.sha256").write_text(
+            hashlib.sha256(payload).hexdigest() + "  manifest.json\n", encoding="ascii"
+        )
+        directory.parent.mkdir(parents=True, exist_ok=True)
+        atomic_replace(staging, directory)
+        self.repository.save_snapshot(revised)
+        del report_dataset
+        return revised
 
     def verify(self, snapshot: DataSnapshotManifest) -> list[str]:
         errors: list[str] = []

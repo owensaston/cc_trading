@@ -3,6 +3,7 @@ import * as echarts from "echarts";
 import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import { api, type Comparison } from "../api";
+import { formatMetricValue, metricLabel } from "../utils/labels";
 
 const route = useRoute();
 const comparison = ref<Comparison | null>(null);
@@ -58,17 +59,17 @@ onBeforeUnmount(() => chart?.dispose());
   </div>
   <div v-if="comparison" class="spacer" />
   <div v-if="comparison" class="panel">
-    <div class="section-title"><h3>指标对照</h3><span>DETERMINISTIC</span></div>
+    <div class="section-title"><h3>指标对照</h3><span>确定性结果</span></div>
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>实验</th><th>确定性哈希</th><th v-for="key in Object.keys(comparison.experiments[0]?.metrics || {})" :key="key">{{ key }}</th></tr>
+          <tr><th>实验</th><th>确定性哈希</th><th v-for="key in Object.keys(comparison.experiments[0]?.metrics || {})" :key="key">{{ metricLabel(key) }}</th></tr>
         </thead>
         <tbody>
           <tr v-for="experiment in comparison.experiments" :key="experiment.experiment_id">
             <td><router-link class="link" :to="`/experiments/${experiment.experiment_id}`">{{ experiment.experiment_id }}</router-link></td>
             <td>{{ experiment.deterministic_result_hash.slice(0, 16) }}…</td>
-            <td v-for="(_, key) in experiment.metrics" :key="key">{{ experiment.metrics[key] }}</td>
+            <td v-for="(_, key) in experiment.metrics" :key="key">{{ formatMetricValue(key, experiment.metrics[key]) }}</td>
           </tr>
         </tbody>
       </table>
