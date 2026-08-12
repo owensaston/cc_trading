@@ -55,6 +55,15 @@ def _must_not_collect(*args: object, **kwargs: object) -> DataBatch[DailyBarSour
     raise AssertionError("completed segment should be restored from Bronze")
 
 
+def _collect_segment_by_name(*args: object, **kwargs: object) -> DataBatch[DailyBarSourceRecord]:
+    reference = args[0][0]
+    del kwargs
+    assert isinstance(reference, InstrumentRef)
+    batch = _collect_segment([reference], date(2024, 1, 1), date(2024, 1, 1))
+    endpoint = "fund_etf_hist_sina" if reference.asset_type == AssetType.ETF else "stock_zh_a_daily"
+    return batch.model_copy(update={"endpoint": endpoint})
+
+
 def test_date_windows_are_stable_and_segment_resume_reads_bronze(tmp_path) -> None:
     assert date_windows(date(2024, 1, 1), date(2024, 2, 2), 31) == (
         (date(2024, 1, 1), date(2024, 1, 31)),
@@ -87,6 +96,34 @@ def test_date_windows_are_stable_and_segment_resume_reads_bronze(tmp_path) -> No
     assert resumed.records[0].trade_date == date(2024, 1, 1)
     assert resumed.raw_records == ({"raw_extra": "preserved"},)
     assert resumed.task_id == task_id
+
+def test_segmented_merge_combines_endpoints_and_records(tmp_path) -> None:
+    repository = InMemoryMetadataRepository()
+    publisher = DataLakePublisher(tmp_path, repository)
+    collector = SegmentedCollector(repository, publisher, 5)
+    instrument_a = InstrumentRef(
+        local_code="600000", exchange=Exchange.SSE, asset_type=AssetType.EQUITY
+    )
+    instrument_b = InstrumentRef(
+        local_code="510300", exchange=Exchange.SSE, asset_type=AssetType.ETF
+    )
+
+    request = DataTaskRequest(
+        provider_id="fixture",
+        dataset=DatasetName.DAILY_BARS,
+        start_date=date(2024, 1, 1),
+        end_date=date(2024, 1, 1),
+        instruments=("600000.SSE:equity", "510300.SSE:etf"),
+    )
+    task_id = repository.begin_task(request)
+    merged = collector.collect(
+        request, task_id, [instrument_a, instrument_b],
+        date(2024, 1, 1), date(2024, 1, 1),
+        _collect_segment_by_name,
+    )
+
+    assert merged.endpoint == "fund_etf_hist_sina|stock_zh_a_daily"
+    assert len(merged.records) == 2
 
 
 def test_invalid_segment_window_is_rejected() -> None:

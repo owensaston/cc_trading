@@ -158,6 +158,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/evaluations/{evaluation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Evaluation */
+        get: operations["evaluation_api_v1_evaluations__evaluation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/experiments": {
         parameters: {
             query?: never;
@@ -328,6 +345,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portfolio-versions/{portfolio_version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Portfolio Version */
+        get: operations["get_portfolio_version_api_v1_portfolio_versions__portfolio_version_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Portfolios */
+        get: operations["portfolios_api_v1_portfolios_get"];
+        put?: never;
+        /** Create Portfolio */
+        post: operations["create_portfolio_api_v1_portfolios_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolios/{portfolio_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Portfolio */
+        get: operations["get_portfolio_api_v1_portfolios__portfolio_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolios/{portfolio_id}/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Portfolio Analytics */
+        get: operations["portfolio_analytics_api_v1_portfolios__portfolio_id__analytics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolios/{portfolio_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Portfolio Runs */
+        get: operations["portfolio_runs_api_v1_portfolios__portfolio_id__runs_get"];
+        put?: never;
+        /** Submit Portfolio Run */
+        post: operations["submit_portfolio_run_api_v1_portfolios__portfolio_id__runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolios/{portfolio_id}/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Portfolio Run */
+        get: operations["portfolio_run_api_v1_portfolios__portfolio_id__runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolios/{portfolio_id}/runs/{run_id}/allocations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Portfolio Run Allocations */
+        get: operations["portfolio_run_allocations_api_v1_portfolios__portfolio_id__runs__run_id__allocations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolios/{portfolio_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Portfolio Version */
+        post: operations["create_portfolio_version_api_v1_portfolios__portfolio_id__versions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/strategies": {
         parameters: {
             query?: never;
@@ -381,6 +536,23 @@ export interface paths {
         patch: operations["patch_strategy_api_v1_strategies__strategy_id__patch"];
         trace?: never;
     };
+    "/api/v1/strategies/{strategy_id}/lifecycle-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Strategy Lifecycle Events */
+        get: operations["strategy_lifecycle_events_api_v1_strategies__strategy_id__lifecycle_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/strategies/{strategy_id}/versions": {
         parameters: {
             query?: never;
@@ -388,7 +560,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Strategy Versions */
+        get: operations["strategy_versions_api_v1_strategies__strategy_id__versions_get"];
         put?: never;
         /** Create Strategy Version */
         post: operations["create_strategy_version_api_v1_strategies__strategy_id__versions_post"];
@@ -409,6 +582,75 @@ export interface paths {
         get: operations["get_strategy_version_api_v1_strategies__strategy_id__versions__version_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/strategy-versions/{strategy_version_id}/evaluations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Strategy Version Evaluations */
+        get: operations["strategy_version_evaluations_api_v1_strategy_versions__strategy_version_id__evaluations_get"];
+        put?: never;
+        /** Submit Evaluation */
+        post: operations["submit_evaluation_api_v1_strategy_versions__strategy_version_id__evaluations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/strategy-versions/{strategy_version_id}/lifecycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Strategy Version Lifecycle */
+        get: operations["strategy_version_lifecycle_api_v1_strategy_versions__strategy_version_id__lifecycle_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/strategy-versions/{strategy_version_id}/lifecycle-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Strategy Version Lifecycle Events */
+        get: operations["strategy_version_lifecycle_events_api_v1_strategy_versions__strategy_version_id__lifecycle_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/strategy-versions/{strategy_version_id}/lifecycle-transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transition Strategy Version Lifecycle */
+        post: operations["transition_strategy_version_lifecycle_api_v1_strategy_versions__strategy_version_id__lifecycle_transitions_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -538,6 +780,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AllocatorKind
+         * @enum {string}
+         */
+        AllocatorKind: "fixed_weight_v1";
         /** BacktestSubmission */
         BacktestSubmission: {
             /** Benchmark Instrument Id */
@@ -596,10 +843,43 @@ export interface components {
             /** Universe */
             universe: string[];
         };
+        /** EvaluationRunRequest */
+        EvaluationRunRequest: {
+            /** Experiment Id */
+            experiment_id: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "train" | "validation" | "test" | "walk_forward" | "cost_stress" | "capacity" | "regime_stress";
+        };
+        /** EvaluationSubmission */
+        EvaluationSubmission: {
+            /** Parameters */
+            parameters?: {
+                [key: string]: unknown;
+            };
+            /** Policy Version */
+            policy_version: string;
+            /** Runs */
+            runs: components["schemas"]["EvaluationRunRequest"][];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** LifecycleTransitionRequest */
+        LifecycleTransitionRequest: {
+            /** Evaluation Id */
+            evaluation_id?: string | null;
+            /** Expected State Revision */
+            expected_state_revision: number;
+            /** Portfolio Version Id */
+            portfolio_version_id?: string | null;
+            /** Reason */
+            reason: string;
+            to_status: components["schemas"]["StrategyLifecycleStatus"];
         };
         /** LoginRequest */
         LoginRequest: {
@@ -608,6 +888,137 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** PortfolioAllocatorConfig */
+        PortfolioAllocatorConfig: {
+            /**
+             * Cash Reserve Weight
+             * @default 0E-10
+             */
+            cash_reserve_weight: number | string;
+            /** @default fixed_weight_v1 */
+            kind: components["schemas"]["AllocatorKind"];
+            /**
+             * Redistribute Paused Members
+             * @default false
+             */
+            redistribute_paused_members: boolean;
+        };
+        /** PortfolioCreate */
+        PortfolioCreate: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Name */
+            name: string;
+        };
+        /** PortfolioMember */
+        PortfolioMember: {
+            /**
+             * Max Weight
+             * @default 1.0000000000
+             */
+            max_weight: number | string;
+            /**
+             * Min Weight
+             * @default 0E-10
+             */
+            min_weight: number | string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "shadow" | "paper";
+            /**
+             * Required
+             * @default false
+             */
+            required: boolean;
+            /** Strategy Version Id */
+            strategy_version_id: string;
+            /** Target Weight */
+            target_weight: number | string;
+        };
+        /** PortfolioRiskConfig */
+        PortfolioRiskConfig: {
+            /**
+             * Max Industry Weight
+             * @default 1.0000000000
+             */
+            max_industry_weight: number | string;
+            /**
+             * Max Participation Rate
+             * @default 0.1000000000
+             */
+            max_participation_rate: number | string;
+            /**
+             * Max Single Instrument Weight
+             * @default 1.0000000000
+             */
+            max_single_instrument_weight: number | string;
+            /**
+             * Max Turnover
+             * @default 1.0000000000
+             */
+            max_turnover: number | string;
+            /**
+             * Min Cash Weight
+             * @default 0E-10
+             */
+            min_cash_weight: number | string;
+            /**
+             * On Member Failure
+             * @default fail_closed
+             * @constant
+             */
+            on_member_failure: "fail_closed";
+        };
+        /** PortfolioRunSubmission */
+        PortfolioRunSubmission: {
+            /** Data Snapshot Id */
+            data_snapshot_id: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "shadow" | "paper";
+            /** Portfolio Version Id */
+            portfolio_version_id: string;
+            /**
+             * Random Seed
+             * @default 42
+             */
+            random_seed: number;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+        };
+        /** PortfolioVersionCreate */
+        PortfolioVersionCreate: {
+            allocator?: components["schemas"]["PortfolioAllocatorConfig"];
+            /** Execution Rule Version */
+            execution_rule_version: string;
+            /** Fee Version */
+            fee_version: string;
+            /** Members */
+            members: components["schemas"]["PortfolioMember"][];
+            /** @default draft */
+            mode: components["schemas"]["PortfolioVersionMode"];
+            risk_config?: components["schemas"]["PortfolioRiskConfig"];
+        };
+        /**
+         * PortfolioVersionMode
+         * @enum {string}
+         */
+        PortfolioVersionMode: "draft" | "active" | "retired";
         /** StrategyCreate */
         StrategyCreate: {
             /**
@@ -618,6 +1029,11 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * StrategyLifecycleStatus
+         * @enum {string}
+         */
+        StrategyLifecycleStatus: "IDEA" | "RESEARCH" | "BACKTEST" | "VALIDATED" | "SHADOW" | "PAPER" | "LIVE" | "DEGRADED" | "REJECTED" | "RETIRED";
         /** StrategyPatch */
         StrategyPatch: {
             /** Archived */
@@ -631,10 +1047,22 @@ export interface components {
             default_parameters?: {
                 [key: string]: unknown;
             };
+            /**
+             * Lineage Kind
+             * @default manual
+             * @enum {string}
+             */
+            lineage_kind: "manual" | "mutation" | "fork" | "import";
+            /** Lineage Metadata */
+            lineage_metadata?: {
+                [key: string]: unknown;
+            };
             /** Parameter Schema */
             parameter_schema?: {
                 [key: string]: unknown;
             };
+            /** Parent Strategy Version Id */
+            parent_strategy_version_id?: string | null;
             /** Source */
             source: string;
         };
@@ -644,10 +1072,22 @@ export interface components {
             default_parameters?: {
                 [key: string]: unknown;
             };
+            /**
+             * Lineage Kind
+             * @default manual
+             * @enum {string}
+             */
+            lineage_kind: "manual" | "mutation" | "fork" | "import";
+            /** Lineage Metadata */
+            lineage_metadata?: {
+                [key: string]: unknown;
+            };
             /** Parameter Schema */
             parameter_schema?: {
                 [key: string]: unknown;
             };
+            /** Parent Strategy Version Id */
+            parent_strategy_version_id?: string | null;
             /** Source */
             source: string;
         };
@@ -988,6 +1428,41 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: {
+                quant_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    evaluation_api_v1_evaluations__evaluation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                evaluation_id: string;
+            };
             cookie?: {
                 quant_session?: string | null;
             };
@@ -1381,6 +1856,384 @@ export interface operations {
             };
         };
     };
+    get_portfolio_version_api_v1_portfolio_versions__portfolio_version_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_version_id: string;
+            };
+            cookie?: {
+                quant_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    portfolios_api_v1_portfolios_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                quant_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_portfolio_api_v1_portfolios_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                quant_csrf?: string | null;
+                quant_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_portfolio_api_v1_portfolios__portfolio_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: {
+                quant_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    portfolio_analytics_api_v1_portfolios__portfolio_id__analytics_get: {
+        parameters: {
+            query?: {
+                window?: string;
+            };
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: {
+                quant_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    portfolio_runs_api_v1_portfolios__portfolio_id__runs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: {
+                quant_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_portfolio_run_api_v1_portfolios__portfolio_id__runs_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: {
+                quant_csrf?: string | null;
+                quant_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioRunSubmission"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    portfolio_run_api_v1_portfolios__portfolio_id__runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+                run_id: string;
+            };
+            cookie?: {
+                quant_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    portfolio_run_allocations_api_v1_portfolios__portfolio_id__runs__run_id__allocations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+                run_id: string;
+            };
+            cookie?: {
+                quant_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_portfolio_version_api_v1_portfolios__portfolio_id__versions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: {
+                quant_csrf?: string | null;
+                quant_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortfolioVersionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     strategies_api_v1_strategies_get: {
         parameters: {
             query?: {
@@ -1574,6 +2427,76 @@ export interface operations {
             };
         };
     };
+    strategy_lifecycle_events_api_v1_strategies__strategy_id__lifecycle_events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                strategy_id: string;
+            };
+            cookie?: {
+                quant_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    strategy_versions_api_v1_strategies__strategy_id__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                strategy_id: string;
+            };
+            cookie?: {
+                quant_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_strategy_version_api_v1_strategies__strategy_id__versions_post: {
         parameters: {
             query?: never;
@@ -1627,6 +2550,196 @@ export interface operations {
             };
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    strategy_version_evaluations_api_v1_strategy_versions__strategy_version_id__evaluations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                strategy_version_id: string;
+            };
+            cookie?: {
+                quant_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_evaluation_api_v1_strategy_versions__strategy_version_id__evaluations_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                strategy_version_id: string;
+            };
+            cookie?: {
+                quant_csrf?: string | null;
+                quant_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvaluationSubmission"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    strategy_version_lifecycle_api_v1_strategy_versions__strategy_version_id__lifecycle_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                strategy_version_id: string;
+            };
+            cookie?: {
+                quant_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    strategy_version_lifecycle_events_api_v1_strategy_versions__strategy_version_id__lifecycle_events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                strategy_version_id: string;
+            };
+            cookie?: {
+                quant_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    transition_strategy_version_lifecycle_api_v1_strategy_versions__strategy_version_id__lifecycle_transitions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                strategy_version_id: string;
+            };
+            cookie?: {
+                quant_csrf?: string | null;
+                quant_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LifecycleTransitionRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

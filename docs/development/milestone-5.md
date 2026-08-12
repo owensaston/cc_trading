@@ -1,7 +1,8 @@
 # Milestone 5: reproducibility and candlestick research view
 
 M5 extends the completed M4 research loop without changing the native matching or
-accounting rules. The engine's deterministic result hash is unchanged.
+accounting rules. The engine's deterministic result hash is unchanged. M5 is
+implemented and is the foundation for the M6 lifecycle and portfolio workflow.
 
 ## Delivered outcomes
 
@@ -141,8 +142,25 @@ $env:QUANT_E2E_PASSWORD = "<local password>"
 - `QUANT_LOGIN_RATE_LIMIT` configures the failed-login limiter (default 5 per
   300 s); local E2E runs may raise it.
 
-## Remaining after M5
+## Tushare supplementary source (verified framework)
 
-Time-varying ST history, ingestion pages, free-form imports, multiple users, public
-hosting, MLflow mirroring, ETF adjustment factors and simulated trading (M6) remain
-outside this milestone.
+- `TushareProvider` implements the full capability surface against the Tushare
+  HTTP API (no SDK dependency): `stock_basic`, `trade_cal`, `daily`, `adj_factor`,
+  `suspend_d` and `stk_limit`, with the token kept secret and never logged.
+- Credential and credit tiers are declared in `capabilities()`: free 120-point
+  accounts can serve `daily`/`adj_factor`; instruments, calendar, suspension and
+  price limits require higher credits and fail with structured errors instead of
+  empty successes. `suspend_d` lists confirmed suspension days only, so the
+  provider fills every trading day from the Tushare calendar (non-listed days
+  report `trading`).
+- `uv run quant-data ingest --provider tushare --dataset ...` selects the source;
+  `quant-data doctor` reports the configured capability state. Verified against
+  the live API: an invalid token yields `AUTHENTICATION_REQUIRED`, never a leak.
+- The adapter is unit-tested with an injected HTTP client (mapping, volume
+  lots→shares, calendar fill, error-code mapping).
+
+## Follow-up milestone
+
+M6 is implemented in [milestone-6.md](milestone-6.md). Time-varying ST history,
+ingestion pages, free-form imports, multiple users, public hosting and MLflow
+mirroring remain outside the current scope.

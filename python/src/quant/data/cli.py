@@ -187,15 +187,24 @@ def ingest(
 ) -> None:
     """Run a synchronous collect-to-publish operation."""
 
-    if provider != "akshare":
-        raise typer.BadParameter("Only the AKShare live adapter is enabled in M2.")
     settings, repository, publisher = _runtime()
-    source = AkshareProvider(
-        max_retries=settings.provider_max_retries,
-        rate_limit_seconds=settings.provider_rate_limit_seconds,
-        factor_rate_limit_seconds=settings.factor_rate_limit_seconds,
-        socket_timeout_seconds=settings.provider_timeout_seconds,
-    )
+    source: Any
+    if provider == "akshare":
+        source = AkshareProvider(
+            max_retries=settings.provider_max_retries,
+            rate_limit_seconds=settings.provider_rate_limit_seconds,
+            factor_rate_limit_seconds=settings.factor_rate_limit_seconds,
+            socket_timeout_seconds=settings.provider_timeout_seconds,
+        )
+    elif provider == "tushare":
+        source = TushareProvider(
+            settings.tushare_token,
+            max_retries=settings.provider_max_retries,
+            rate_limit_seconds=settings.provider_rate_limit_seconds,
+            socket_timeout_seconds=settings.provider_timeout_seconds,
+        )
+    else:
+        raise typer.BadParameter(f"Unknown provider: {provider}.")
     service = DataIngestionService(
         repository,
         publisher,

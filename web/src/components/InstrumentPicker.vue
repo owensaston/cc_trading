@@ -131,25 +131,27 @@ watch(highlight, scrollIntoView);
 <style scoped>
 .picker { position: relative; min-width: 220px; }
 .picker-input {
-  width: 100%; background: #0b1218; border: 1px solid var(--line);
-  color: var(--text); padding: 7px 9px; border-radius: 4px;
+  width: 100%; background: var(--surface); border: 1px solid var(--line);
+  color: var(--text); padding: 8px 10px; border-radius: 7px;
+  color-scheme: light;
 }
 .picker-list {
   position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; right: 0;
-  max-height: 280px; overflow-y: auto; background: #0d131a;
-  border: 1px solid var(--line); border-radius: 4px; padding: 4px;
-  box-shadow: 0 8px 24px #0009;
+  max-height: 280px; overflow-y: auto; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px; padding: 5px;
+  box-shadow: var(--shadow);
 }
 .picker-item {
   display: flex; gap: 8px; align-items: center; width: 100%;
-  padding: 7px 9px; background: none; border: 0; border-radius: 3px;
+  padding: 8px 9px; background: transparent; border: 0; border-radius: 6px;
   color: var(--text); text-align: left; cursor: pointer;
 }
-.picker-item.active { background: #14212b; }
-.picker-item.chosen .code { color: var(--cyan); }
-.code { font: 12px "Cascadia Code"; color: #8fa1b3; }
+.picker-item:hover, .picker-item.active { background: var(--surface-3); }
+.picker-item.chosen .code { color: var(--primary-2); }
+.code { font: 12px "Fira Code", "Cascadia Code", monospace; color: var(--muted); }
 .name { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: auto; }
-.dot.st { background: var(--red); }
+.dot.st { background: var(--danger); }
 .picker-empty { padding: 10px 9px; font-size: 12px; color: var(--muted); }
+:global(html.dark) .picker-input { color-scheme: dark; }
 </style>
