@@ -104,10 +104,11 @@ class SegmentedCollector:
             raise ValueError("Segmented collection produced no batches.")
         first = batches[0]
         fingerprints = sorted(batch.source_schema_fingerprint for batch in batches)
+        endpoints = "|".join(sorted({batch.endpoint for batch in batches}))
         return DataBatch[Any](
             provider_id=first.provider_id,
             dataset=request.dataset,
-            endpoint=first.endpoint,
+            endpoint=endpoints,
             request_parameters={
                 "start_date": request.start_date.isoformat() if request.start_date else "",
                 "end_date": request.end_date.isoformat() if request.end_date else "",

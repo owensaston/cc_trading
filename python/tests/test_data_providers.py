@@ -186,6 +186,173 @@ def test_akshare_rejects_calendar_dates_not_returned_by_source() -> None:
     assert captured.value.code == ProviderErrorCode.UNSUPPORTED_COVERAGE
 
 
+def _tushare_post(api_responses: dict[str, Any]):
+    def post(
+        api_name: str, token: str, params: dict[str, Any], fields: str | None
+    ) -> dict[str, Any]:
+        assert token == "rotated-secret"
+        rows = api_responses[api_name]
+        if isinstance(rows, str):
+            if rows == "error-40101":
+                return {"code": 40101, "msg": "please upload token"}
+            if rows == "error-40301":
+                return {"code": 40301, "msg": "permission denied"}
+            if rows == "error-network":
+                raise ConnectionError("boom")
+        return {"code": 0, "msg": None, "data": {
+            "fields": list(rows[0]) if rows else [],
+            "items": [list(row.values()) for row in rows],
+        }}
+
+    return post
+
+
+def test_tushare_maps_instruments_calendar_and_error_codes() -> None:
+    from quant.data.providers.tushare import TushareProvider
+
+    provider = TushareProvider(
+        SecretStr("rotated-secret"),
+        http_post=_tushare_post({
+            "stock_basic": [{
+                "ts_code": "600000.SH", "name": "浦发银行", "exchange": "SSE",
+                "list_date": "19991110", "delist_date": None, "is_st": "N",
+            }],
+            "trade_cal": [
+                {"exchange": "SSE", "cal_date": "20240102", "is_open": "1"},
+                {"exchange": "SSE", "cal_date": "20240103", "is_open": "0"},
+            ],
+        }),
+        rate_limit_seconds=0,
+    )
+
+    instruments = provider.get_instruments()
+    assert instruments.records[0].local_code == "600000"
+    assert instruments.records[0].exchange == Exchange.SSE
+    assert instruments.records[0].listed_date == date(1999, 11, 10)
+    calendar = provider.get_trade_calendar(
+        Exchange.SSE, date(2024, 1, 2), date(2024, 1, 3)
+    )
+    assert calendar.records[0].is_open is True
+    assert calendar.records[1].is_open is False
+    assert provider.capabilities().require(calendar.dataset).max_date == date(2024, 1, 2)
+
+    bad_token = TushareProvider(
+        SecretStr("rotated-secret"),
+        http_post=_tushare_post({"stock_basic": "error-40101"}),
+    )
+    with pytest.raises(ProviderError) as captured:
+        bad_token.get_instruments()
+    assert captured.value.code == ProviderErrorCode.AUTHENTICATION_REQUIRED
+
+    no_permission = TushareProvider(
+        SecretStr("rotated-secret"),
+        http_post=_tushare_post({
+            "trade_cal": [
+                {"exchange": "SSE", "cal_date": "20240102", "is_open": "1"},
+            ],
+            "suspend_d": "error-40301",
+        }),
+    )
+    with pytest.raises(ProviderError) as captured:
+        no_permission.get_trading_status(
+            [InstrumentRef(local_code="600000", exchange=Exchange.SSE,
+                            asset_type=AssetType.EQUITY)],
+            date(2024, 1, 2), date(2024, 1, 3),
+        )
+    assert captured.value.code == ProviderErrorCode.UNSUPPORTED_CAPABILITY
+
+
+def test_tushare_maps_daily_bars_factors_status_and_limits() -> None:
+    from quant.data.providers.tushare import TushareProvider
+
+    reference = InstrumentRef(
+        local_code="600000", exchange=Exchange.SSE, asset_type=AssetType.EQUITY
+    )
+    provider = TushareProvider(
+        SecretStr("rotated-secret"),
+        http_post=_tushare_post({
+            "daily": [
+                {"ts_code": "600000.SH", "trade_date": "20240102", "open": 10.0,
+                 "high": 10.5, "low": 9.9, "close": 10.2, "pre_close": 10.1,
+                 "vol": 1000.0, "amount": 5000.0},
+                {"ts_code": "600000.SH", "trade_date": "20240103", "open": 10.3,
+                 "high": 10.6, "low": 10.1, "close": 10.4, "pre_close": 10.2,
+                 "vol": 1200.0, "amount": 6000.0},
+            ],
+            "adj_factor": [
+                {"ts_code": "600000.SH", "trade_date": "20240102", "qfq_factor": 0.8},
+            ],
+            "trade_cal": [
+                {"exchange": "SSE", "cal_date": "20240102", "is_open": "1"},
+                {"exchange": "SSE", "cal_date": "20240103", "is_open": "1"},
+            ],
+            "suspend_d": [
+                {"ts_code": "600000.SH", "trade_date": "20240103", "suspend_type": "S"},
+            ],
+            "stk_limit": [
+                {"ts_code": "600000.SH", "trade_date": "20240102",
+                 "up_limit": "11.00", "down_limit": "9.00"},
+            ],
+        }),
+        rate_limit_seconds=0,
+    )
+
+    bars = provider.get_daily_bars([reference], date(2024, 1, 2), date(2024, 1, 3))
+    assert bars.records[0].volume == Decimal("100000")
+    assert bars.records[0].turnover == Decimal("5000000")
+    assert bars.records[1].prev_close == Decimal("10.2")
+    assert bars.records[1].volume_unit == "shares"
+
+    factors = provider.get_adjustment_factors(
+        [reference], date(2024, 1, 2), date(2024, 1, 3), factor_type="qfq"
+    )
+    assert factors.records[0].factor == Decimal("0.8")
+    assert factors.records[0].factor_type == "qfq"
+
+    statuses = provider.get_trading_status(
+        [reference], date(2024, 1, 2), date(2024, 1, 3)
+    )
+    by_date = {item.trade_date: item.status for item in statuses.records}
+    assert by_date[date(2024, 1, 2)] == "trading"
+    assert by_date[date(2024, 1, 3)] == "suspended"
+
+    limits = provider.get_price_limits([reference], date(2024, 1, 2), date(2024, 1, 3))
+    assert limits.records[0].upper_limit == Decimal("11.00")
+    assert limits.records[0].rule_version == "tushare"
+
+
+def test_tushare_factors_fallback_to_adj_factor_conversion() -> None:
+    from quant.data.providers.tushare import TushareProvider
+
+    reference = InstrumentRef(
+        local_code="600000", exchange=Exchange.SSE, asset_type=AssetType.EQUITY
+    )
+    provider = TushareProvider(
+        SecretStr("rotated-secret"),
+        http_post=_tushare_post({
+            "adj_factor": [
+                {"ts_code": "600000.SH", "trade_date": "20240102",
+                 "adj_factor": 0.8},
+                {"ts_code": "600000.SH", "trade_date": "20240103",
+                 "adj_factor": 0.8},
+            ],
+        }),
+        rate_limit_seconds=0,
+    )
+
+    qfq = provider.get_adjustment_factors(
+        [reference], date(2024, 1, 2), date(2024, 1, 3), factor_type="qfq"
+    )
+    assert qfq.records[0].factor == Decimal("1.0000000000")
+    assert qfq.records[0].factor_type == "qfq"
+
+    hfq = provider.get_adjustment_factors(
+        [reference], date(2024, 1, 2), date(2024, 1, 3), factor_type="hfq"
+    )
+    assert hfq.records[0].factor == Decimal("0.8")
+    assert hfq.records[0].factor_type == "hfq"
+
+
 def test_tushare_without_token_is_disabled_and_does_not_leak_token() -> None:
     disabled = TushareProvider()
     enabled = TushareProvider(SecretStr("rotated-secret"))

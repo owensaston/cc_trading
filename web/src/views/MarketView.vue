@@ -180,14 +180,16 @@ onMounted(async () => {
 .controls { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 18px; }
 .controls .field { display: grid; gap: 6px; min-width: 150px; }
 .controls label { color: var(--muted); font-size: 11px; }
-.controls select, .controls input { background: #0b1218; border: 1px solid var(--line); color: var(--text); padding: 7px 9px; border-radius: 4px; }
+.controls select, .controls input { appearance: auto; background: var(--surface); border: 1px solid var(--line); color: var(--text); padding: 7px 9px; border-radius: 7px; color-scheme: light; }
+.controls select option { background: var(--surface); color: var(--text); }
+:global(html.dark) .controls select, :global(html.dark) .controls input { color-scheme: dark; }
 .scope-toggle { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--muted); }
-.scope-toggle input { accent-color: var(--cyan); }
+.scope-toggle input { accent-color: var(--primary-2); }
 .legend { display: flex; gap: 10px; align-items: center; font-size: 11px; color: var(--muted); }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
-.dot.cyan { background: var(--cyan); }
+.dot.cyan { background: var(--primary-2); }
 .dot.amber { background: #e0b341; }
 .dot.purple { background: #9a6bff; }
-.dot.st { background: var(--red); }
+.dot.st { background: var(--danger); }
 .candle-chart { height: 520px; }
 </style>

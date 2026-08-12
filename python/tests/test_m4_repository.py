@@ -1,3 +1,5 @@
+import pytest
+
 from quant.control.repository import InMemoryControlRepository
 
 
@@ -67,6 +69,21 @@ def test_strategy_versions_and_experiment_are_owner_scoped() -> None:
     assert total == 1
     paginated, _ = repository.list_experiments(owner, limit=1, offset=1)
     assert paginated == []
+
+
+def test_strategy_version_lineage_requires_same_strategy_parent() -> None:
+    repository = InMemoryControlRepository()
+    owner = repository.bootstrap_admin("admin", "hash")
+    first = repository.create_strategy(owner, "First", "")
+    second = repository.create_strategy(owner, "Second", "")
+    parent = repository.create_strategy_version(
+        owner, first["strategy_id"], "source-1", "1" * 64, {"type": "object"}, {}
+    )
+    with pytest.raises(ValueError, match="PARENT_MISMATCH"):
+        repository.create_strategy_version(
+            owner, second["strategy_id"], "source-2", "2" * 64, {"type": "object"}, {},
+            parent["strategy_version_id"],
+        )
 
 
 def test_session_lifecycle() -> None:

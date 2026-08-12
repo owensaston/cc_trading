@@ -3,7 +3,7 @@
 状态：`Accepted for implementation`
 
 基线版本：`M0-v1`
-最后更新：`2026-08-01`
+最后更新：`2026-08-12`
 
 本目录是后续实现和验收的架构事实来源。需求发生实质变化时，应先更新相应文档和 ADR，再修改实现。
 
@@ -17,6 +17,7 @@
 | [04-interfaces-and-conventions.md](04-interfaces-and-conventions.md) | C++/Python/Web 接口、数据类型、时间和错误约定 |
 | [05-roadmap-and-acceptance.md](05-roadmap-and-acceptance.md) | 里程碑、24 项 MVP 追踪矩阵、测试与验收 |
 | [06-risk-register.md](06-risk-register.md) | 风险、预警信号、规避与应急方案 |
+| [07-m6-strategy-lifecycle-and-multi-strategy-portfolio.md](07-m6-strategy-lifecycle-and-multi-strategy-portfolio.md) | M6 策略生命周期、评估、组合版本、Shadow/Paper 运行与 API |
 | [adr/](adr/) | 已接受的关键架构决策及其理由 |
 
 ## 变更规则
