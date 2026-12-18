@@ -227,12 +227,12 @@ def build_strategy(snapshot: StrategySnapshot, *, selection_count: int = 6) -> S
                                    for key, row in provisional.items()})
     # Quality combines profitability, positive operating cash flow and lower leverage.
     roe_ranks = _rank_high({key: Decimal(row["roe"]) for key, row in provisional.items()})
-    cash_ranks = _rank_high({key: Decimal(row["operating_cash_flow"]) for key, row in provisional.items()})
     debt_ranks = _rank_high({key: -Decimal(row["debt_ratio"]) for key, row in provisional.items()})
 
     result: list[FactorRow] = []
     for key, row in provisional.items():
-        quality = (roe_ranks[key] + cash_ranks[key] + debt_ranks[key]) / Decimal(3)
+        # Operating cash flow is an eligibility gate, not a size-biased raw-value rank.
+        quality = (roe_ranks[key] + debt_ranks[key]) / Decimal(2)
         div_rank = dividend_ranks[key]
         low_vol_rank = volatility_ranks[key]
         score = (Decimal("0.40") * div_rank
