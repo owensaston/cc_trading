@@ -67,8 +67,8 @@ def render_markdown(report: dict[str, Any]) -> str:
     for row in report["selected"]:
         lines.append(
             f"| {row['rank']} | {row['code']} | {row['industry']} | "
-            f"{_decimal_text(row['dividend_yield'])} | {DecimalText(row['volatility_60d'])} | "
-            f"{DecimalText(row['composite_score'])} |"
+            f"{_decimal_text(row['dividend_yield'])} | {_decimal_text(row['volatility_60d'])} | "
+            f"{_decimal_text(row['composite_score'])} |"
         )
     if not report["selected"]:
         lines.append("| — | — | — | — | — | — |")
@@ -81,7 +81,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def DecimalText(value: str) -> str:
+def _decimal_text(value: str) -> str:
     """Format decimal strings without binary floating-point conversion."""
     return f"{Decimal(value):.6f}"
 
