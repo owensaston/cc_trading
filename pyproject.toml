@@ -44,6 +44,7 @@ quant-data = "quant.data.cli:run"
 quant-db = "quant.data.db_cli:run"
 quant-worker = "quant.worker.main:run"
 quant-auth = "quant.auth.cli:run"
+quant-signals = "quant.strategy.daily_report:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["python/src/quant"]
