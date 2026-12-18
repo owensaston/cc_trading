@@ -6,7 +6,7 @@ input snapshot. It does not fetch data, place orders, or silently fill missing v
 from __future__ import annotations
 
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -137,7 +137,6 @@ def build_strategy(snapshot: StrategySnapshot, *, selection_count: int = 6) -> S
     if selection_count < 1:
         raise ValueError("selection_count must be positive")
     sessions = snapshot.trading_dates
-    session_index = {day: index for index, day in enumerate(sessions)}
     bars_by_id: dict[str, list[BarInput]] = {}
     for bar in snapshot.bars:
         bars_by_id.setdefault(bar.instrument_id, []).append(bar)
@@ -201,6 +200,9 @@ def build_strategy(snapshot: StrategySnapshot, *, selection_count: int = 6) -> S
         financial = financial_by_id.get(key)
         if financial is None:
             rejected[key] = "MISSING_POINT_IN_TIME_FINANCIALS"
+            continue
+        if financial.operating_cash_flow <= ZERO:
+            rejected[key] = "NON_POSITIVE_OPERATING_CASH_FLOW"
             continue
         provisional[key] = {
             "code": instrument.code,
