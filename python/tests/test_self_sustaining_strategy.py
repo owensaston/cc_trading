@@ -95,3 +95,13 @@ def test_missing_recent_turnover_fails_closed() -> None:
     ))
     result = build_strategy(base.model_copy(update={"bars": bars}))
     assert result.rejected["id-0"] == "MISSING_20D_TURNOVER"
+
+
+def test_candidates_without_trailing_cash_dividends_are_rejected() -> None:
+    base = _snapshot()
+    dividends = tuple(
+        item for item in base.dividends if item.instrument_id != "id-1"
+    )
+    result = build_strategy(base.model_copy(update={"dividends": dividends}))
+    assert result.rejected["id-1"] == "NO_TRAILING_CASH_DIVIDEND"
+    assert result.eligible_count == 2
