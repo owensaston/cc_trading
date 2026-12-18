@@ -31,7 +31,7 @@ onMounted(load);
 </script>
 
 <template>
-  <section class="page-head"><div><span class="eyebrow">COMMAND CENTER / RESEARCH OPERATIONS</span><h2>指挥中心 <small class="inline-label">系统总览</small></h2><p>从研究资产到模拟组合运行的单一工作台。每个状态都有证据，每次运行都可复现。</p></div><div class="page-actions"><router-link class="button secondary" to="/research/strategies"><Icon name="code" :size="16" /> 策略中心</router-link><router-link class="button" to="/research/backtests/new"><Icon name="plus" :size="16" /> 新建回测</router-link></div></section>
+  <section class="page-head"><div><span class="eyebrow">COMMAND CENTER / RESEARCH OPERATIONS</span><h2>指挥中心 <small class="inline-label">系统总览</small></h2><p>从研究资产到模拟组合运行的单一工作台。每个状态都有证据，每次运行都可复现。</p></div><div class="page-actions"><router-link class="button secondary" to="/signals"><Icon name="activity" :size="16" /> AI 投资决策</router-link><router-link class="button secondary" to="/research/strategies"><Icon name="code" :size="16" /> 策略中心</router-link><router-link class="button" to="/research/backtests/new"><Icon name="plus" :size="16" /> 新建回测</router-link></div></section>
   <p v-if="error" class="error">{{ error }} <button class="button secondary compact" @click="load">重试</button></p>
   <div v-if="loading" class="panel state-box">正在同步研究工作区…</div>
   <template v-else>
