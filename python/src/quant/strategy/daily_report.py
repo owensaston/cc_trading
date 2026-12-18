@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -66,7 +67,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     for row in report["selected"]:
         lines.append(
             f"| {row['rank']} | {row['code']} | {row['industry']} | "
-            f"{DecimalText(row['dividend_yield'])} | {DecimalText(row['volatility_60d'])} | "
+            f"{_decimal_text(row['dividend_yield'])} | {DecimalText(row['volatility_60d'])} | "
             f"{DecimalText(row['composite_score'])} |"
         )
     if not report["selected"]:
@@ -82,8 +83,6 @@ def render_markdown(report: dict[str, Any]) -> str:
 
 def DecimalText(value: str) -> str:
     """Format decimal strings without binary floating-point conversion."""
-    from decimal import Decimal
-
     return f"{Decimal(value):.6f}"
 
 
