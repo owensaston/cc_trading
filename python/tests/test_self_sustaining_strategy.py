@@ -10,7 +10,6 @@ from quant.strategy.self_sustaining import (
     DividendInput,
     FinancialInput,
     InstrumentInput,
-    StrategyInputError,
     StrategySnapshot,
     build_strategy,
 )
