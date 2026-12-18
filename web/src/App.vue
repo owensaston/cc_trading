@@ -19,6 +19,7 @@ const groups = [
     { path: "/research/backtests/new", label: "回测工作室", icon: "flask" },
     { path: "/research/experiments", label: "实验分析 / 实验管理", icon: "chart" },
     { path: "/market", label: "行情研究", icon: "activity" },
+    { path: "/signals", label: "AI 投资决策中心", icon: "chart" },
   ] },
   { label: "组合", items: [{ path: "/portfolios", label: "组合中心", icon: "layers" }] },
   { label: "数据与运行", items: [
