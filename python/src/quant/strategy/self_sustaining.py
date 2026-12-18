@@ -195,6 +195,9 @@ def build_strategy(snapshot: StrategySnapshot, *, selection_count: int = 6) -> S
         prices = [close_by_date[day] for day in price_dates]
         volatility = _sample_volatility(prices)
         dividend = dividend_by_id.get(key, ZERO)
+        if dividend <= ZERO:
+            rejected[key] = "NO_TRAILING_CASH_DIVIDEND"
+            continue
         dividend_yield = dividend / prices[-1]
 
         financial = financial_by_id.get(key)
