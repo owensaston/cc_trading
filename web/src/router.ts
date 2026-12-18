@@ -10,6 +10,7 @@ const views: Record<string, () => Promise<any>> = {
   PortfolioVersionView: () => import("./views/PortfolioVersionView.vue"), PortfolioRunView: () => import("./views/PortfolioRunView.vue"),
   DataView: () => import("./views/DataView.vue"), MarketView: () => import("./views/MarketView.vue"),
   TasksView: () => import("./views/TasksView.vue"), TaskView: () => import("./views/TaskView.vue"),
+  SignalsView: () => import("./views/SignalsView.vue"),
 };
 const view = (name: string) => views[name];
 
@@ -28,6 +29,7 @@ export const router = createRouter({ history: createWebHistory(), routes: [
   { path: "/portfolios/:id/runs/:runId", component: view("PortfolioRunView"), meta: { title: "组合运行" } },
   { path: "/data", component: view("DataView"), meta: { title: "数据健康" } },
   { path: "/market", component: view("MarketView"), meta: { title: "行情研究" } },
+  { path: "/signals", component: view("SignalsView"), meta: { title: "AI 投资决策中心" } },
   { path: "/tasks", component: view("TasksView"), meta: { title: "任务中心" } },
   { path: "/tasks/:id", component: view("TaskView"), meta: { title: "任务详情" } },
   // M5 compatibility routes.
